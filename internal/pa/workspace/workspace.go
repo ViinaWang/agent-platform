@@ -67,7 +67,7 @@ type Workspace struct {
 func (w *Workspace) Close() error { return errors.Join(w.log.Close(), w.root.Close()) }
 
 type Proposal struct {
-	owner                        *Workspace
+	owner                               *Workspace
 	id, before, after, version, binding string
 }
 
