@@ -71,7 +71,7 @@ func (s *sessionPanel) attemptLocal(ctx context.Context, access homeAccess, run 
 	if s.local.pending != nil || ctx.Err() != nil {
 		return
 	}
-	ctx, lease, ok := beginHomeAction(s.home, ctx, access)
+	ctx, lease, ok := beginHomeAction(s.home, s, s.homeAt, ctx, access)
 	if !ok {
 		return
 	}
@@ -95,7 +95,7 @@ func (s *sessionPanel) connectLocal(ctx context.Context, initialize bool) {
 		access, intent = homeWrite, InitializeEmpty
 	}
 	if s.home != nil {
-		if s.local.source != nil || s.local.input != "" {
+		if !s.home.owns(s, s.homeAt) || s.local.source != nil || s.local.input != "" {
 			return
 		}
 		verified, err := ValidateSession(SessionSetup{StateDir: state, Intent: intent})
@@ -106,9 +106,11 @@ func (s *sessionPanel) connectLocal(ctx context.Context, initialize bool) {
 		state = verified.StateDir
 		// Clicking Open/Initialize submits the validated setup form rather
 		// than discarding it. An already open session cannot be replaced here.
-		if _, err := s.home.nav.ResetScope(s.home.nav.Snapshot().Generation, true); err != nil {
+		reset, err := s.home.nav.ResetScope(s.homeAt, true)
+		if err != nil {
 			return
 		}
+		s.homeAt = reset.Generation
 	}
 	s.attemptLocal(ctx, access, func(ctx context.Context) localSessionResult {
 		client, err := sessionclient.Select(state)
@@ -177,10 +179,12 @@ func (s *sessionPanel) pollLocal(ctx context.Context) {
 		switch r.action {
 		case "connect":
 			if s.home != nil {
-				if _, err := s.home.nav.BindSessions(r.lease.Generation()); err != nil {
+				bound, err := s.home.nav.BindSessions(r.lease.Generation())
+				if err != nil {
 					l.status = "The local session scope is no longer current."
 					return
 				}
+				s.homeAt = bound.Generation
 			}
 			l.source, s.source = r.source, r.source
 			l.status = "Private local sessions opened."
@@ -237,7 +241,7 @@ func (s *sessionPanel) localActions(c *ui.Context, ctx context.Context) {
 		ui.TextArea(c, &l.input).Label("Local message for mock turn").MaxLength(4096)
 		if s.home != nil && l.input != "" && ui.Button(c.Key("local-session-discard"), "Discard local draft").Clicked() {
 			l.input = ""
-			_ = s.home.nav.SetDirty(s.home.nav.Snapshot().Generation, false)
+			_ = s.home.nav.SetDirty(s.homeAt, false)
 		}
 		if ui.Button(c.Key("local-session-commit"), "Commit mock turn").Clicked() {
 			s.commitLocalMock(ctx)

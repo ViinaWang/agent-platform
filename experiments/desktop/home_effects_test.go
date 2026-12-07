@@ -101,6 +101,19 @@ func TestHomeEffectsDefaultIsInertAndUsesExplicitSavedSession(t *testing.T) {
 	if !ok || bound.sid != selected.Session.ID || bound.route.Endpoint != target.Endpoint || reads != 0 {
 		t.Fatal("provider did not bind the exact existing session and selected target without lookup")
 	}
+	// The retained ancestor may not dispatch into its Provider child.
+	s.createLocal(t.Context())
+	if s.local.pending != nil || d.home.nav.Snapshot().Active != home.Idle {
+		t.Fatal("retired parent dispatched into the provider epoch")
+	}
+	routeHomeFixture(t, &d, home.Sessions, false)
+	if d.history == s || d.homeCanOfferProvider(d.home.nav.Snapshot()) {
+		t.Fatal("return reused an old callback owner or inferred a renewed session selection")
+	}
+	s.createLocal(t.Context())
+	if s.local.pending != nil || d.home.nav.Snapshot().Active != home.Idle {
+		t.Fatal("retired parent reactivated on returning to Sessions")
+	}
 	routeHomeFixture(t, &d, home.Home, false)
 	if d.history != nil || d.sessionSend != nil || d.home.nav.Snapshot().Session.ID != "" || reads != 0 {
 		t.Fatal("returning Home retained live session capabilities")
@@ -124,7 +137,8 @@ func TestHomeWorkbenchRequiresExplicitRootAndPlainReviewCannotStartPreview(t *te
 		t.Fatalf("explicit workspace did not bind: %v", w.model.Status)
 	}
 	s := d.home.nav.Snapshot()
-	if req, ok := w.model.BeginBrowse("."); !ok || req.Action != workbenchmodel.Browse {
+	browse, permitted := w.model.BeginBrowse(".")
+	if !permitted || browse.Action != workbenchmodel.Browse {
 		t.Fatal("pinned workbench cannot start browsing")
 	}
 	// Passing to general Reviews cannot carry the scoped workspace.
@@ -132,6 +146,10 @@ func TestHomeWorkbenchRequiresExplicitRootAndPlainReviewCannotStartPreview(t *te
 	if d.workbench != nil || d.selected == nil || !d.selected.statusOnly ||
 		d.home.nav.Snapshot().Review != home.StatusOnly || d.home.nav.Snapshot().Generation == s.Generation {
 		t.Fatal("plain review retained a workspace or write capability")
+	}
+	w.request(t.Context(), browse, true)
+	if w.pending != nil || d.home.nav.Snapshot().Active != home.Idle {
+		t.Fatal("a retired workspace callback could start a read in Reviews")
 	}
 	d.selected.begin(t.Context(), filereview.Selection{Create: true}, filereview.Request{Action: filereview.Preview})
 	if d.selected.pending != nil || d.home.nav.Snapshot().Active != home.Idle {

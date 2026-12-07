@@ -20,6 +20,7 @@ type workbenchReply struct {
 
 type workbenchPanel struct {
 	home *homeRuntime
+	homeAt homeGeneration
 	source workbench.Source
 	fixture, root, query string
 	model workbench.Model
@@ -37,7 +38,7 @@ func (w *workbenchPanel) abandon() {
 }
 
 func (w *workbenchPanel) request(parent context.Context, req workbench.Request, ok bool) {
-	if w.home != nil && w.pending != nil {
+	if w.home != nil && (!w.home.owns(w, w.homeAt) || w.pending != nil) {
 		return
 	}
 	if !ok {
@@ -52,14 +53,15 @@ func (w *workbenchPanel) request(parent context.Context, req workbench.Request, 
 			w.model.Reject(req)
 			return
 		}
-		at := w.home.nav.Snapshot().Generation
 		// Choosing a root is an explicit replacement, not an inferred reopen.
-		if _, err := w.home.nav.ResetScope(at, true); err != nil {
+		reset, err := w.home.nav.ResetScope(w.homeAt, true)
+		if err != nil {
 			w.model.Reject(req)
 			return
 		}
+		w.homeAt = reset.Generation
 	}
-	parent, lease, started := beginHomeAction(w.home, parent, homeRead)
+	parent, lease, started := beginHomeAction(w.home, w, w.homeAt, parent, homeRead)
 	if !started {
 		w.model.Reject(req)
 		return
@@ -100,8 +102,11 @@ func (w *workbenchPanel) poll() {
 		case reply.request.Action == workbench.Choose:
 			w.model.SetScope(reply.request, reply.scope)
 			if w.home != nil && w.model.Scope == reply.scope && w.model.Scope.ID != "" {
-				if _, err := w.home.nav.BindWorkspace(reply.lease.Generation()); err != nil {
+				bound, err := w.home.nav.BindWorkspace(reply.lease.Generation())
+				if err != nil {
 					w.model = workbench.Model{}
+				} else {
+					w.homeAt = bound.Generation
 				}
 			}
 		case reply.request.Action == workbench.Capture:
@@ -138,7 +143,7 @@ func (d *desktop) workbenchView(c *ui.Context) {
 			}
 			if w.model.Pending() && ui.Button(c.Key("cancel-workbench"), "Cancel request").Clicked() {
 				if w.home != nil {
-					_ = w.home.cancel(w.home.nav.Snapshot().Generation)
+					_ = w.home.cancel(w.homeAt)
 				} else {
 					w.abandon()
 				}
@@ -171,14 +176,24 @@ func (d *desktop) workbenchView(c *ui.Context) {
 				}
 				if w.reviewSource != nil && w.model.Selected.ScopeID == w.model.Scope.ID &&
 					ui.Button(c.Key("open-evidence-review"), "Review selected evidence").Clicked() {
+					var at homeGeneration
 					if w.home != nil {
-						if _, err := w.home.nav.OpenLinkedReview(w.home.nav.Snapshot().Generation, false); err != nil {
+						if !w.home.owns(w, w.homeAt) {
+							return
+						}
+						linked, err := w.home.nav.OpenLinkedReview(w.homeAt, false)
+						if err != nil {
 							w.home.notice = "Open an exact local workspace before reviewing evidence."
 							return
 						}
+						at = linked.Generation
 					}
-					w.review = &workbenchReviewPanel{home: w.home, source: w.reviewSource, scope: w.model.Scope,
+					p := &workbenchReviewPanel{home: w.home, homeAt: at, source: w.reviewSource, scope: w.model.Scope,
 						evidence: w.model.Selected, fixture: w.fixture != ""}
+					w.review = p
+					if w.home != nil {
+						w.home.owner = p
+					}
 					c.Invalidate()
 				}
 				if w.model.Selected.ScopeID != "" && ui.Button(c.Key("clear-selection"), "Clear selected evidence").Clicked() {

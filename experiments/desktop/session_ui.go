@@ -23,6 +23,7 @@ type readReply struct {
 
 type sessionPanel struct {
 	home *homeRuntime
+	homeAt homeGeneration
 	source sessionview.Source
 	local *localSessionPanel
 	model sessionview.Model
@@ -34,7 +35,7 @@ type sessionPanel struct {
 }
 
 func (s *sessionPanel) request(parent context.Context, t sessionview.Ticket) {
-	parent, lease, ok := beginHomeAction(s.home, parent, homeRead)
+	parent, lease, ok := beginHomeAction(s.home, s, s.homeAt, parent, homeRead)
 	if !ok {
 		s.model.Fail(t)
 		return
@@ -61,7 +62,7 @@ func (s *sessionPanel) request(parent context.Context, t sessionview.Ticket) {
 
 func (s *sessionPanel) load(parent context.Context, id sessionview.ID, after uint64) {
 	if s.home != nil {
-		if s.home.nav.Snapshot().Active != home.Idle {
+		if !s.home.owns(s, s.homeAt) || s.home.nav.Snapshot().Active != home.Idle {
 			return
 		}
 		if s.local != nil && s.local.draftOwner != id && s.local.input != "" {
@@ -98,8 +99,11 @@ func (s *sessionPanel) poll() {
 				if s.local != nil && s.local.input == "" {
 					_ = s.home.nav.SetDirty(g, false)
 				}
-				_, _ = s.home.nav.SelectSession(g, home.SessionRef{ID: contracts.SessionID(s.model.Selected.ID),
+				selected, err := s.home.nav.SelectSession(g, home.SessionRef{ID: contracts.SessionID(s.model.Selected.ID),
 					Revision: contracts.Revision(s.model.History.Revision)}, false)
+				if err == nil {
+					s.homeAt = selected.Generation
+				}
 			}
 		}
 	default:

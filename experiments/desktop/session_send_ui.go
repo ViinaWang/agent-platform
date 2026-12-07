@@ -54,6 +54,7 @@ type sendDelta struct{ seal, text string }
 
 type sessionSendPanel struct {
 	home *homeRuntime
+	homeAt homeGeneration
 	source sendreview.Source
 	live bool
 	lastAction sessionSendAction
@@ -76,7 +77,7 @@ func (p *sessionSendPanel) start(ctx context.Context, action sessionSendAction, 
 	case sendCommit:
 		access = homeWrite
 	}
-	ctx, lease, ok := beginHomeAction(p.home, ctx, access)
+	ctx, lease, ok := beginHomeAction(p.home, p, p.homeAt, ctx, access)
 	if !ok {
 		p.notice = "The selected provider action is no longer available."
 		switch action {
@@ -214,7 +215,7 @@ func (p *sessionSendPanel) send(ctx context.Context) {
 func (p *sessionSendPanel) cancel() {
 	if p.model.CancelSend() && p.stop != nil {
 		if p.home != nil {
-			_ = p.home.cancel(p.home.nav.Snapshot().Generation)
+			_ = p.home.cancel(p.homeAt)
 		} else {
 			p.stop()
 		}

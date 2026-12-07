@@ -78,6 +78,7 @@ type workbenchReviewReply struct {
 
 type workbenchReviewPanel struct {
 	home *homeRuntime
+	homeAt homeGeneration
 	source workbenchReviewSource
 	scope workbench.Scope
 	evidence workbench.Evidence
@@ -101,7 +102,7 @@ func (p *workbenchReviewPanel) start(parent context.Context, action workbenchRev
 	if action != wbrAttach {
 		access = homeWrite
 	}
-	parent, lease, ok := beginHomeAction(p.home, parent, access)
+	parent, lease, ok := beginHomeAction(p.home, p, p.homeAt, parent, access)
 	if !ok {
 		return
 	}

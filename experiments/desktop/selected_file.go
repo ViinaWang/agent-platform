@@ -27,6 +27,7 @@ type fileResult struct {
 
 type filePanel struct {
 	home *homeRuntime
+	homeAt homeGeneration
 	statusOnly bool
 	root, state, path, draft, lookup string
 	sqlite, create bool
@@ -50,7 +51,7 @@ func (f *filePanel) begin(ctx context.Context, s filereview.Selection, r filerev
 	if r.Action != filereview.Status {
 		access = homeWrite
 	}
-	ctx, lease, ok := beginHomeAction(f.home, ctx, access)
+	ctx, lease, ok := beginHomeAction(f.home, f, f.homeAt, ctx, access)
 	if !ok {
 		return
 	}
@@ -221,7 +222,14 @@ func (d *desktop) selectedView(c *ui.Context) {
 					f.decide(d.parent, filereview.Apply)
 				}
 				if ui.Button(c.Key("selected-clear"), "Clear review").Clicked() {
-					d.selected = &filePanel{home: f.home, statusOnly: f.statusOnly}
+					if f.home != nil && !f.home.owns(f, f.homeAt) {
+						return
+					}
+					next := &filePanel{home: f.home, homeAt: f.homeAt, statusOnly: f.statusOnly}
+					d.selected = next
+					if f.home != nil {
+						f.home.owner = next
+					}
 					c.Invalidate()
 				}
 			})
