@@ -78,18 +78,25 @@ function Select-SavedSession([string]$id, [int]$expectedRevision) {
     # No initialize/create/commit or other write goes through this helper.
     $name = "Open Local $id"
     $revision = "Saved turns through revision $expectedRevision"
+    $stats = [ordered]@{ attempts = 0; stale = 0; accepted_without_transition = 0 }
     for ($attempt = 1; $attempt -le 4; $attempt++) {
         $null = Wait-Element 'Refresh sessions' $buttonType ($invoke::Pattern)
-        if ($null -ne (Wait-Element $revision -TimeoutSeconds 0.1 -IfPresent)) { return }
+        if ($null -ne (Wait-Element $revision -TimeoutSeconds 0.1 -IfPresent)) { return [pscustomobject]$stats }
+        $stats['attempts']++
+        $accepted = $false
         try {
             Invoke-Control $name
+            $accepted = $true
         } catch {
             if ($_.Exception.GetBaseException() -isnot [System.Windows.Automation.ElementNotAvailableException]) { throw }
+            $stats['stale']++
         }
-        if ($null -ne (Wait-Element $revision -TimeoutSeconds 1.5 -IfPresent)) { return }
-        Write-Host "Waiting for saved history; re-resolving only the read-only row (attempt $attempt)."
+        if ($null -ne (Wait-Element $revision -TimeoutSeconds 1.5 -IfPresent)) { return [pscustomobject]$stats }
+        if ($accepted) { $stats['accepted_without_transition']++ }
+        Write-Host "Waiting for saved history after read-only UIA Invoke (attempt $attempt, accepted=$accepted)."
     }
     $null = Wait-Element $revision
+    return [pscustomobject]$stats
 }
 
 function Set-Edit([string]$name, [string]$text) {
@@ -251,7 +258,7 @@ try {
     $sessions = @((Read-State 'list').sessions)
     if ($sessions.Count -ne 1 -or -not $sessions[0].id) { throw 'The native create must create exactly one session.' }
     $id = $sessions[0].id
-    Select-SavedSession $id 0
+    $initialRead = Select-SavedSession $id 0
     Assert-Unsaved $id
     Set-Edit 'Local message for mock turn' $fixtureText
     $null = Wait-Element 'Discard local draft'
@@ -268,7 +275,7 @@ try {
     Set-Edit 'Private local session directory' $state
     Invoke-Control 'Open local sessions'
     $null = Wait-Element 'Private local sessions opened.'
-    Select-SavedSession $id 1
+    $reopenRead = Select-SavedSession $id 1
     $null = Wait-Element "You: $fixtureText"
     Assert-Saved $id
     $field = Wait-Element 'Local message for mock turn' $editType ($value::Pattern)
@@ -277,6 +284,11 @@ try {
     $proof = 'Downloaded Windows Home: native UIA initialize/create/edit, no pre-save write, explicit mock save, fresh-process reopen; exact SQLite only via read-only extracted CLI.'
     $proof | Set-Content -LiteralPath (Join-Path $Evidence 'windows-home-proof.txt') -Encoding UTF8
     Write-Host $proof
+    # A passing scenario proves the transition eventually landed, not that
+    # a dropped read-only Invoke was a successful first click.
+    $metrics = [ordered]@{ initial_session_read = $initialRead; reopened_session_read = $reopenRead } | ConvertTo-Json -Compress
+    $metrics | Set-Content -LiteralPath (Join-Path $Evidence 'windows-home-read-metrics.json') -Encoding UTF8
+    Write-Host "Read-only UIA metrics: $metrics"
 } catch {
     Dump-Tree
     throw
