@@ -3,9 +3,9 @@ name: Desktop spike
 on:
   push:
     branches: ['feature/pa-desktop', 'feature/pa-desktop-smoke', 'feature/pa-desktop-review', 'feature/pa-desktop-workspace', 'feature/pa-cumulative', 'feature/pa-file-review', 'feature/pa-install-candidate']
-    paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', '.github/workflows/pa-package-smoke.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/pa/workspace/**', 'internal/pa/workspacedemo/**', 'internal/pa/filereview/**', 'internal/pa/filework/**', 'cmd/pa/**', 'internal/pa/journal/**', 'internal/contract/**', 'go.mod', 'go.sum']
+    paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', '.github/workflows/pa-package-smoke.yml', '.github/workflows/ci.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/pa/workspace/**', 'internal/pa/workspacedemo/**', 'internal/pa/filereview/**', 'internal/pa/filework/**', 'cmd/pa/**', 'internal/pa/journal/**', 'internal/contract/**', 'go.mod', 'go.sum']
   pull_request:
-    paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', '.github/workflows/pa-package-smoke.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/pa/workspace/**', 'internal/pa/workspacedemo/**', 'internal/pa/filereview/**', 'internal/pa/filework/**', 'cmd/pa/**', 'internal/pa/journal/**', 'internal/contract/**', 'go.mod', 'go.sum']
+    paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', '.github/workflows/pa-package-smoke.yml', '.github/workflows/ci.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/pa/workspace/**', 'internal/pa/workspacedemo/**', 'internal/pa/filereview/**', 'internal/pa/filework/**', 'cmd/pa/**', 'internal/pa/journal/**', 'internal/contract/**', 'go.mod', 'go.sum']
 
 permissions:
   contents: read

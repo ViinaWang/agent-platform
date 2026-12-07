@@ -5,6 +5,7 @@ on:
     branches: ['feature/pa-package-smoke', 'feature/pa-cumulative', 'feature/pa-install-candidate']
     paths:
       - '.github/workflows/pa-package-smoke.yml'
+      - '.github/workflows/ci.yml'
       - 'experiments/desktop/**'
       - 'internal/pa/**'
       - 'internal/contract/**'
@@ -13,6 +14,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/pa-package-smoke.yml'
+      - '.github/workflows/ci.yml'
       - 'experiments/desktop/**'
       - 'internal/pa/**'
       - 'internal/contract/**'
