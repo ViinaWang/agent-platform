@@ -33,7 +33,7 @@ const (
 var errReviewVersion = errors.New("README version does not match the review")
 
 type workspaceArgs struct {
-	action, dir, state, runID, version string
+	action, dir, state, runID, version, backend string
 }
 
 type workspaceReply struct {
@@ -49,6 +49,9 @@ type workspaceReply struct {
 }
 
 func (a workspaceArgs) validate() error {
+	if _, err := a.statePrefix(); err != nil {
+		return err
+	}
 	if !filepath.IsAbs(a.dir) || !filepath.IsAbs(a.state) {
 		return errors.New("workspace demo requires explicit absolute -workspace and -state directories")
 	}
@@ -100,18 +103,28 @@ func workspaceDemo(ctx context.Context, args workspaceArgs, stdout, stderr io.Wr
 	}
 	defer stateRoot.Close()
 
-	switch args.action {
-	case "init":
-		if err := initializePair(root, stateRoot); err != nil {
+	prefix, _ := args.statePrefix()
+	if args.action == "init" {
+		if err := initializePair(root, stateRoot, prefix); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
+	}
+	identity, err := pairIdentity(root, stateRoot, prefix)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if args.backend == "sqlite" {
+		w, err = workspace.OpenSQLite(args.dir, args.state, identity, args.action == "init")
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		defer w.Close()
+	}
+	if args.action == "init" {
 		return writeWorkspaceReply(stdout, stderr, workspaceReply{State: "initialized"}, 0)
-	default:
-		if err := checkPair(root, stateRoot); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
 	}
 	id, _ := policy.FrameID(args.runID, fixtureFrame)
 	reply := workspaceReply{RunID: args.runID, Frame: fixtureFrame, ID: id, Path: fixturePath}
@@ -212,7 +225,7 @@ func runWorkspaceAction(ctx context.Context, args workspaceArgs, w *workspace.Wo
 	return w.Decide(prepared, args.action == "approve")
 }
 
-func initializePair(root, state *os.Root) error {
+func initializePair(root, state *os.Root, prefix string) error {
 	for _, dir := range []*os.Root{root, state} {
 		entries, err := fs.ReadDir(dir.FS(), ".")
 		if err != nil {
@@ -225,7 +238,7 @@ func initializePair(root, state *os.Root) error {
 	if err := createFixture(root, fixturePath, fixtureBefore); err != nil {
 		return err
 	}
-	marker := markerPrefix + rand.Text() + "\n"
+	marker := prefix + rand.Text() + "\n"
 	if err := createFixture(state, pairMarker, marker); err != nil {
 		return err
 	}
@@ -241,7 +254,7 @@ func createFixture(root *os.Root, path, contents string) error {
 	return errors.Join(writeErr, f.Sync(), f.Close())
 }
 
-func checkPair(root, state *os.Root) error {
+func pairIdentity(root, state *os.Root, prefix string) (string, error) {
 	read := func(dir *os.Root) (string, error) {
 		fi, err := dir.Lstat(pairMarker)
 		if err != nil {
@@ -263,7 +276,7 @@ func checkPair(root, state *os.Root) error {
 		if err != nil {
 			return "", err
 		}
-		if len(data) > 128 || !strings.HasPrefix(string(data), markerPrefix) || !strings.HasSuffix(string(data), "\n") {
+		if len(data) > 128 || !strings.HasPrefix(string(data), prefix) || !strings.HasSuffix(string(data), "\n") {
 			return "", errors.New("invalid workspace demo marker")
 		}
 		return string(data), nil
@@ -271,7 +284,7 @@ func checkPair(root, state *os.Root) error {
 	workspaceMarker, wErr := read(root)
 	stateMarker, sErr := read(state)
 	if wErr != nil || sErr != nil || workspaceMarker != stateMarker {
-		return errors.New("workspace and state are not the same initialized demo pair")
+		return "", errors.New("workspace and state are not the same initialized demo pair for this state backend")
 	}
-	return nil
+	return workspaceMarker, nil
 }

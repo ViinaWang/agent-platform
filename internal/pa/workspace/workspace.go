@@ -22,6 +22,27 @@ var ErrStale = errors.New("README has changed since review")
 // Open requires two existing, host-selected, disjoint directories. Keep the
 // state directory private and dedicated to this workspace across restarts.
 func Open(dir, stateDir string) (*Workspace, error) {
+	return open(dir, stateDir, func(stateDir string) (operationLog, error) { return journal.Open(stateDir) })
+}
+
+// OpenSQLite is the opt-in persistent backend for a private, dedicated host
+// state directory. The provided identity is tied to the selected demo pair.
+func OpenSQLite(dir, stateDir, identity string, initialize bool) (*Workspace, error) {
+	return open(dir, stateDir, func(stateDir string) (operationLog, error) {
+		return journal.OpenSQLite(stateDir, identity, initialize)
+	})
+}
+
+type operationLog interface {
+	Close() error
+	Decide(id, binding string, approve bool) error
+	Begin(id, binding string) error
+	Finish(id, binding string, outcome journal.State) error
+	Status(id, binding string) (journal.State, error)
+	Inspect(id string) (journal.State, error)
+}
+
+func open(dir, stateDir string, openLog func(string) (operationLog, error)) (*Workspace, error) {
 	canon := func(p string) (string, error) {
 		p, err := filepath.Abs(p)
 		if err != nil {
@@ -44,7 +65,7 @@ func Open(dir, stateDir string) (*Workspace, error) {
 	if err != nil {
 		return nil, err
 	}
-	l, err := journal.Open(stateDir)
+	l, err := openLog(stateDir)
 	if err != nil {
 		r.Close()
 		return nil, err
@@ -60,7 +81,7 @@ func within(parent, child string) bool {
 type Workspace struct {
 	mu   sync.Mutex
 	root *os.Root
-	log  *journal.Log
+	log  operationLog
 	dir  string
 }
 

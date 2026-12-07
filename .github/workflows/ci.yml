@@ -1,15 +1,37 @@
-name: PA SQLite dependency resolution
+name: CI
+
 on:
   push:
-    branches: [feature/pa-sqlite]
+    branches: [main, 'feature/**', 'ci/heavy/**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      heavy:
+        description: Include Linux fuzz and workload probes
+        type: boolean
+        required: false
+        default: false
+  schedule:
+    - cron: '21 8 * * 2'
+
 permissions:
   contents: read
+
 env:
   GOTOOLCHAIN: local
+
 jobs:
-  dependencies:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  verify:
+    name: Verify on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
         with:
@@ -18,13 +40,77 @@ jobs:
         with:
           go-version: '1.26.x'
           cache: false
-      - name: Resolve publicly checksummed modules
+      - name: Vet, unit tests, and track boundaries
         run: |
           set -euo pipefail
-          go mod tidy
-          go mod verify
-          echo '=== go.mod ==='
-          cat go.mod
-          echo '=== go.sum ==='
-          cat go.sum
-          echo '=== end ==='
+          mkdir -p evidence dist
+          go version | tee evidence/go-version.txt
+          go vet ./... 2>&1 | tee evidence/vet.txt
+          go test -count=1 -coverprofile=evidence/coverage.out -v ./... 2>&1 | tee evidence/unit.txt
+          go list -deps ./cmd/pa > evidence/pa-deps.txt
+          go list -deps ./cmd/aor > evidence/aor-deps.txt
+          if grep -q '/internal/aor' evidence/pa-deps.txt || grep -q '/internal/pa' evidence/aor-deps.txt; then
+            echo 'The two tracks cannot import each other' >&2
+            exit 1
+          fi
+      - name: Build artifact binaries
+        run: |
+          set -euo pipefail
+          suffix=''
+          if [[ "$RUNNER_OS" == Windows ]]; then suffix='.exe'; fi
+          go build -trimpath -o "dist/pa$suffix" ./cmd/pa
+          go build -trimpath -o "dist/aor$suffix" ./cmd/aor
+      - name: Exercise compiled commands
+        env:
+          AGENT_REQUIRE_BIN: '1'
+          AGENT_BIN_DIR: ${{ github.workspace }}/dist
+        run: |
+          set -euo pipefail
+          go test -count=1 -v ./tests/blackbox 2>&1 | tee evidence/blackbox.txt
+      - name: Race detector
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          go test -count=1 -race ./... 2>&1 | tee evidence/race.txt
+      - name: Upload binaries and verification evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: m0-${{ matrix.os }}
+          path: |
+            dist/
+            evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  heavy:
+    name: Linux fuzz and workload probes
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.heavy) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/ci/heavy/') || github.ref == 'refs/heads/feature/foundation'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Run probes
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          go version | tee evidence/go-version.txt
+          go env GOOS GOARCH | tee evidence/target.txt
+          go test ./internal/contract -run '^$' -fuzz '^FuzzEventEnvelope$' -fuzztime 30s 2>&1 | tee evidence/fuzz.txt
+          go test ./internal/aor/scheduler -run '^$' -bench '^BenchmarkWaitWake$' -benchtime 500ms -count 3 2>&1 | tee evidence/workload.txt
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: m0-linux-heavy
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
