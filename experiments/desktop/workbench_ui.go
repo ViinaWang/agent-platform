@@ -23,6 +23,8 @@ type workbenchPanel struct {
 	model workbench.Model
 	pending <-chan workbenchReply
 	stop context.CancelFunc
+	reviewSource workbenchReviewSource
+	review *workbenchReviewPanel
 }
 
 func (w *workbenchPanel) abandon() {
@@ -81,9 +83,17 @@ func (w *workbenchPanel) poll() {
 func (d *desktop) workbenchView(c *ui.Context) {
 	w := d.workbench
 	w.poll()
+	if w.review != nil {
+		d.workbenchReviewView(c, w.review)
+		return
+	}
 	ui.Column(c).Fill().Padding(20).Gap(8).Children(func() {
 		ui.Text(c, "Workspace workbench").FontSize(26).Bold()
-		ui.Text(c, "Read only. Evidence is not attached or sent.")
+		if w.reviewSource != nil && w.fixture == "" {
+			ui.Text(c, "Browse and select locally. File changes require a separate approved review.")
+		} else {
+			ui.Text(c, "Read only. Evidence is not attached or sent.")
+		}
 		if w.fixture != "" {
 			ui.Text(c, "Fixture root: "+w.fixture)
 		}
@@ -121,6 +131,12 @@ func (d *desktop) workbenchView(c *ui.Context) {
 				if ui.Button(c.Key("search-root"), "Search root").Clicked() {
 					req, ok := w.model.BeginSearch(w.query)
 					w.request(d.parent, req, ok)
+				}
+				if w.reviewSource != nil && w.model.Selected.ScopeID == w.model.Scope.ID &&
+					ui.Button(c.Key("open-evidence-review"), "Review selected evidence").Clicked() {
+					w.review = &workbenchReviewPanel{source: w.reviewSource, scope: w.model.Scope,
+						evidence: w.model.Selected, fixture: w.fixture != ""}
+					c.Invalidate()
 				}
 				if w.model.Selected.ScopeID != "" && ui.Button(c.Key("clear-selection"), "Clear selected evidence").Clicked() {
 					w.model.ClearEvidence()

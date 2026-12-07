@@ -2,10 +2,10 @@ name: Desktop spike
 
 on:
   push:
-    branches: ['feature/pa-desktop', 'feature/pa-desktop-smoke', 'feature/pa-desktop-review', 'feature/pa-desktop-workspace', 'feature/pa-cumulative', 'feature/pa-file-review', 'feature/pa-install-candidate', 'feature/pa-session-ui', 'feature/pa-local-sessions', 'feature/pa-workbench-ui', 'feature/pa-local-workbench']
-    paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', '.github/workflows/pa-package-smoke.yml', '.github/workflows/ci.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/pa/workspace/**', 'internal/pa/workspacedemo/**', 'internal/pa/filereview/**', 'internal/pa/filework/**', 'internal/pa/sessionclient/**', 'internal/pa/sessionstore/**', 'internal/pa/contracts/**', 'internal/pa/scopedread/**', 'internal/pa/evidence/**', 'cmd/pa/**', 'internal/pa/journal/**', 'internal/contract/**', 'go.mod', 'go.sum']
+    branches: ['feature/pa-desktop', 'feature/pa-desktop-smoke', 'feature/pa-desktop-review', 'feature/pa-desktop-workspace', 'feature/pa-cumulative', 'feature/pa-file-review', 'feature/pa-install-candidate', 'feature/pa-session-ui', 'feature/pa-local-sessions', 'feature/pa-workbench-ui', 'feature/pa-local-workbench', 'feature/pa-workbench-review-ui', 'feature/pa-workbench-review']
+    paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', '.github/workflows/pa-package-smoke.yml', '.github/workflows/ci.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/pa/workspace/**', 'internal/pa/workspacedemo/**', 'internal/pa/filereview/**', 'internal/pa/filework/**', 'internal/pa/sessionclient/**', 'internal/pa/sessionstore/**', 'internal/pa/contracts/**', 'internal/pa/scopedread/**', 'internal/pa/evidence/**', 'internal/pa/workbench/**', 'cmd/pa/**', 'internal/pa/journal/**', 'internal/contract/**', 'go.mod', 'go.sum']
   pull_request:
-    paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', '.github/workflows/pa-package-smoke.yml', '.github/workflows/ci.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/pa/workspace/**', 'internal/pa/workspacedemo/**', 'internal/pa/filereview/**', 'internal/pa/filework/**', 'internal/pa/sessionclient/**', 'internal/pa/sessionstore/**', 'internal/pa/contracts/**', 'internal/pa/scopedread/**', 'internal/pa/evidence/**', 'cmd/pa/**', 'internal/pa/journal/**', 'internal/contract/**', 'go.mod', 'go.sum']
+    paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', '.github/workflows/pa-package-smoke.yml', '.github/workflows/ci.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/pa/workspace/**', 'internal/pa/workspacedemo/**', 'internal/pa/filereview/**', 'internal/pa/filework/**', 'internal/pa/sessionclient/**', 'internal/pa/sessionstore/**', 'internal/pa/contracts/**', 'internal/pa/scopedread/**', 'internal/pa/evidence/**', 'internal/pa/workbench/**', 'cmd/pa/**', 'internal/pa/journal/**', 'internal/contract/**', 'go.mod', 'go.sum']
 
 permissions:
   contents: read
@@ -92,6 +92,14 @@ jobs:
         timeout-minutes: 4
         run: |
           dbus-run-session -- xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/local_workbench_x11.py
+      - name: Exercise the linked-review fixture through native AT-SPI controls
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/workbench_review_x11.py
+      - name: Exercise linked review of disposable files through native AT-SPI
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/workbench_review_x11.py --local
       - name: Preserve CI evidence
         if: always()
         uses: actions/upload-artifact@v7

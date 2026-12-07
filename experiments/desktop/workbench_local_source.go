@@ -18,6 +18,7 @@ var errWorkbenchScope = errors.New("workspace selection is no longer active")
 type localWorkbenchSource struct {
 	mu     sync.Mutex
 	root   *evidence.Host
+	captured *evidence.Descriptor
 	scope  workbench.Scope
 	closed bool
 }
@@ -53,7 +54,7 @@ func (s *localWorkbenchSource) reset() {
 	if s.root != nil {
 		s.root.Close()
 	}
-	s.root, s.scope = nil, workbench.Scope{}
+	s.root, s.scope, s.captured = nil, workbench.Scope{}, nil
 }
 
 func (s *localWorkbenchSource) Close() {
@@ -121,13 +122,17 @@ func (s *localWorkbenchSource) Capture(ctx context.Context, scope workbench.Scop
 	if err := s.validate(ctx, scope); err != nil {
 		return workbench.Evidence{}, err
 	}
+	// A new explicit capture supersedes any earlier link, including if it fails.
+	s.captured = nil
 	d, err := s.root.Capture(ctx, evidence.Selection{
 		Path: pick.Path, StartLine: pick.StartLine, EndLine: pick.EndLine, ExpectedDigest: pick.ExpectedDigest,
 	})
 	if err != nil {
 		return workbench.Evidence{}, err
 	}
-	v := d.View()
-	return workbench.Evidence{ScopeID: scope.ID, Path: v.Path, StartLine: v.StartLine,
-		EndLine: v.EndLine, SourceDigest: v.SourceDigest, Excerpt: v.Excerpt}, nil
+	if err := ctx.Err(); err != nil {
+		return workbench.Evidence{}, err
+	}
+	s.captured = &d
+	return evidenceView(scope, d), nil
 }
