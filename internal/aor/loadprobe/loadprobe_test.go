@@ -2,6 +2,8 @@ package loadprobe
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
@@ -47,12 +49,12 @@ func TestReportTraceAndAdmissionReconciliation(t *testing.T) {
 	}
 	base := Report{Requests: 2, Admitted: 2, AdmissionAttempts: 2, Capacity: 2, PeakActive: 2}
 	r := base
-	if err := observe(k, &r); err != nil {
+	if err := observe(context.Background(), k, &r); err != nil {
 		t.Fatal(err)
 	}
 	bad := base
 	bad.AdmissionAttempts++
-	if err := observe(k, &bad); err == nil {
+	if err := observe(context.Background(), k, &bad); err == nil {
 		t.Fatal("accepted unreconciled admission counts")
 	}
 	bad = base
@@ -63,7 +65,7 @@ func TestReportTraceAndAdmissionReconciliation(t *testing.T) {
 			break
 		}
 	}
-	if err := observeTrace(events, &bad); err == nil || !strings.Contains(err.Error(), "non-FIFO") {
+	if err := observeTrace(context.Background(), events, &bad); err == nil || !strings.Contains(err.Error(), "non-FIFO") {
 		t.Fatal("missed non-FIFO dispatch", err)
 	}
 }
@@ -75,4 +77,42 @@ func TestExternalContextCancelIsNotSimulatedCancel(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || r != (Report{}) {
 		t.Fatalf("expected canceled context and no partial report, got %+v %v", r, err)
 	}
+}
+
+func TestV1TraceDigestAndCooperativeCancellation(t *testing.T) {
+	trace := []kernel.Event{
+		{Seq: 1, ID: 1, State: kernel.Ready, Reason: "admitted"},
+		{Seq: 2, ID: 1, State: kernel.Running, Reason: "dispatch"},
+		{Seq: 3, ID: 1, State: kernel.Done, Reason: "completed"},
+	}
+	const jsonl = `{"seq":1,"tick":0,"id":1,"state":"ready","reason":"admitted"}
+{"seq":2,"tick":0,"id":1,"state":"running","reason":"dispatch"}
+{"seq":3,"tick":0,"id":1,"state":"done","reason":"completed"}
+`
+	hash := sha256.Sum256([]byte(jsonl))
+	r := Report{Admitted: 1}
+	if err := observeTrace(context.Background(), trace, &r); err != nil || r.TraceSHA256 != hex.EncodeToString(hash[:]) {
+		t.Fatalf("v1 trace digest changed: %s, %v", r.TraceSHA256, err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	interrupt := &cancelOnCheck{Context: ctx, cancel: stop, remaining: 2}
+	r = Report{Admitted: 1}
+	if err := observeTrace(interrupt, trace, &r); !errors.Is(err, context.Canceled) || r.TraceSHA256 != "" || r.Completed != 0 {
+		t.Fatalf("interrupted observation produced a report: %+v, %v", r, err)
+	}
+}
+
+type cancelOnCheck struct {
+	context.Context
+	cancel    context.CancelFunc
+	remaining int
+}
+
+func (c *cancelOnCheck) Err() error {
+	c.remaining--
+	if c.remaining == 0 {
+		c.cancel()
+	}
+	return c.Context.Err()
 }

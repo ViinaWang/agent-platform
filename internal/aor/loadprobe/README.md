@@ -17,7 +17,9 @@ request is run by the workload.
 * **cancel** gives half the tasks a one-tick delay and half a two-tick delay.
   After the first half completes, it cancels the other half while timers are
   still pending. A successful simulated cancellation returns a report and
-  exit 0; an actual process interruption uses exit 130 without a partial report.
+  exit 0. If actual cancellation is observed before output begins, the command
+  returns exit 130 without a report. An output write already in progress is not
+  reversible.
 
 The command emits one JSON object, version 1. Admission attempts reconcile as
 admitted + backpressure retries, and admitted tasks settle as completed +

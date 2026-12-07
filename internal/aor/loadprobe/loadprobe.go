@@ -104,7 +104,7 @@ func Run(ctx context.Context, scenario string, size int) (Report, error) {
 	if err := ctx.Err(); err != nil {
 		return Report{}, err
 	}
-	if err := observe(k, &r); err != nil {
+	if err := observe(ctx, k, &r); err != nil {
 		return Report{}, err
 	}
 	return r, nil
@@ -137,9 +137,9 @@ func cancelAtBoundary(ctx context.Context, k *kernel.Kernel, size int) error {
 	return nil
 }
 
-func observe(k *kernel.Kernel, r *Report) error {
+func observe(ctx context.Context, k *kernel.Kernel, r *Report) error {
 	r.VirtualTicks = k.Now()
-	if err := observeTrace(k.Events(), r); err != nil {
+	if err := observeTrace(ctx, k.Events(), r); err != nil {
 		return err
 	}
 	if r.Requests != r.Admitted || r.Admitted != k.Count() || k.Active() != 0 ||
@@ -150,7 +150,7 @@ func observe(k *kernel.Kernel, r *Report) error {
 	return nil
 }
 
-func observeTrace(events []kernel.Event, r *Report) error {
+func observeTrace(ctx context.Context, events []kernel.Event, r *Report) error {
 	r.Transitions = len(events)
 	started := make([]bool, r.Admitted+1)
 	finished := make([]bool, r.Admitted+1)
@@ -160,6 +160,9 @@ func observeTrace(events []kernel.Event, r *Report) error {
 	enc := json.NewEncoder(digest)
 
 	for i, e := range events {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if e.Seq != i+1 || e.Tick < prevTick || e.ID < 1 || e.ID > r.Admitted || finished[e.ID] {
 			return fmt.Errorf("invalid trace event %d", i+1)
 		}
@@ -192,6 +195,9 @@ func observeTrace(events []kernel.Event, r *Report) error {
 
 	if next != r.Admitted+1 {
 		return errors.New("trace is missing first dispatches")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	r.TraceSHA256 = hex.EncodeToString(digest.Sum(nil))
 	return nil

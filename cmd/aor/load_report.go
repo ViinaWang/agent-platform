@@ -38,6 +38,10 @@ func loadReportCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 			return 1
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 130
+	}
 	if err := json.NewEncoder(stdout).Encode(report); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
