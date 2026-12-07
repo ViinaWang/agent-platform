@@ -174,3 +174,23 @@ func TestAlreadyCancelledConsentCannotBeRetried(t *testing.T) {
 		t.Fatal("same cancelled confirmation was reusable")
 	}
 }
+
+func TestDiscardRevokesIdleDesktopPlan(t *testing.T) {
+	probe := &localSendStoreProbe{sid: "selected", revision: 1}
+	route := sendreview.Route{Endpoint: "https://127.0.0.1:1/v1/chat/completions", Model: "fixture", MaxCompletionTokens: 41}
+	host := sessionmodel.New(probe, func(context.Context, sessionmodel.Target) (string, error) {
+		t.Fatal("discarded preview reached the credential hook")
+		return "", sessionmodel.ErrCredential
+	})
+	source := newBoundSessionSendSource(probe, host, probe.sid, route)
+	p, err := source.Preview(t.Context(), sendreview.Request{SessionID: string(probe.sid), ExpectedRevision: 1,
+		NoHistory: true, UserText: "Explicit draft then discarded", Route: route})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := probe.reads
+	source.Discard()
+	if _, err := source.Send(t.Context(), p.Seal, nil); err == nil || probe.reads != before || probe.writes != 0 {
+		t.Fatal("discarded preview left a live capability")
+	}
+}

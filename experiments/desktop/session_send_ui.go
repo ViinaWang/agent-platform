@@ -198,6 +198,9 @@ func (p *sessionSendPanel) discard(ctx context.Context) {
 	if p.pending != nil {
 		return
 	}
+	if source, ok := p.source.(interface{ Discard() }); ok {
+		source.Discard()
+	}
 	p.model = sendreview.Model{}
 	p.choose(sendreview.Session{})
 	p.sessions = nil

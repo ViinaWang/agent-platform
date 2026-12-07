@@ -48,6 +48,16 @@ func newBoundSessionSendSource(client sessionSendDescriber, host *sessionmodel.H
 	return &boundSessionSendSource{describer: client, host: host, sid: sid, route: route}
 }
 
+// Discard revokes the idle window's local capabilities without contacting
+// either the provider or the store.
+func (s *boundSessionSendSource) Discard() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.busy {
+		s.active = nil
+	}
+}
+
 func (s *boundSessionSendSource) List(ctx context.Context) ([]sendreview.Session, error) {
 	if s.describer == nil || s.sid == "" {
 		return nil, errBoundSessionSend

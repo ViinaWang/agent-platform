@@ -155,7 +155,7 @@ def main(cli):
                 raise AssertionError("preview contacted the server or wrote a turn before consent")
             assert_absent("Commit completed turn")
 
-        for scenario in ("commit", "stale", "cancel"):
+        for scenario in ("commit", "stale", "stale-commit", "cancel"):
             with (native.EVIDENCE / f"local-provider-{scenario}.log").open("w") as log:
                 app = subprocess.Popen(
                     ["./dist/pa-desktop", "--local-session-provider", "-state=" + str(state), session_arg,
@@ -191,14 +191,29 @@ def main(cli):
                             raise AssertionError("stale preview contacted the endpoint or added a turn")
                         assert_absent("Confirm this send")
                         print("live desktop: changed revision refused stale send before any new POST", flush=True)
+                    elif scenario == "stale-commit":
+                        show(app, 4, 1)
+                        native.press(app, "Confirm this send")
+                        native.until(app, "Completed answer. Not saved.")
+                        if server.posts != 2 or server.rejected != 0 or page()["session"]["revision"] != 4:
+                            raise AssertionError("second completed response changed local state")
+                        new_edit = "Fixture revision advanced after completed provider output."
+                        append(4, new_edit)
+                        native.press(app, "Commit completed turn")
+                        native.until(app, "Stale session. No turn saved.")
+                        p = page()
+                        if server.posts != 2 or server.rejected != 0 or p["session"]["revision"] != 5 or p["turns"][-1]["user_text"] != new_edit:
+                            raise AssertionError("stale commit replayed or overwrote the new local revision")
+                        assert_absent("Commit completed turn")
+                        print("live desktop: revision advanced after complete response; explicit Commit denied without another POST or turn", flush=True)
                     else:
                         server.wait_for_cancel = True
-                        show(app, 4, 1)
+                        show(app, 5, 2)
                         native.press(app, "Confirm this send")
                         native.until(app, f'Unsaved stream: "{ANSWER_PARTS[0]}"')
                         native.press(app, "Cancel send")
                         native.until(app, "Cancelled. No turn saved.")
-                        if server.posts != 2 or server.rejected != 0 or page()["session"]["revision"] != 4:
+                        if server.posts != 3 or server.rejected != 0 or page()["session"]["revision"] != 5:
                             raise AssertionError("cancel retried the provider or added a turn")
                         assert_absent("Commit completed turn")
                         server.release.set()
