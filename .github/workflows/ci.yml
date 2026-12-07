@@ -62,6 +62,7 @@ jobs:
           go build -trimpath -o "dist/aor$suffix" ./cmd/aor
       - name: Exercise compiled commands
         env:
+          AGENT_REQUIRE_BIN: '1'
           AGENT_BIN_DIR: ${{ github.workspace }}/dist
         run: |
           set -euo pipefail
@@ -84,7 +85,7 @@ jobs:
 
   heavy:
     name: Linux fuzz and workload probes
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.heavy) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci/heavy/'))
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.heavy) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/ci/heavy/') || github.ref == 'refs/heads/feature/foundation'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
