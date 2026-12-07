@@ -29,6 +29,7 @@ func command(parent context.Context, args []string, stdout, stderr io.Writer) in
 	flags.SetOutput(stderr)
 	seed := flags.Uint64("seed", 0, "mock fixture seed")
 	cancelAfter := flags.Int("cancel-after", -1, "cancel after this many deltas; -1 disables")
+	scenario := flags.String("scenario", "", "mock proposal decision: approve, reject or suspend; no workspace edits")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -39,11 +40,16 @@ func command(parent context.Context, args []string, stdout, stderr io.Writer) in
 		fmt.Fprintln(stderr, "unexpected arguments; see -help")
 		return 2
 	}
+	decision := run.Decision(*scenario)
+	if decision != "" && decision != run.Approve && decision != run.Reject && decision != run.Suspend {
+		fmt.Fprintln(stderr, "invalid scenario; use approve, reject or suspend")
+		return 2
+	}
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	n := 0
 	enc := json.NewEncoder(stdout)
-	err := run.Execute(ctx, "pa-demo", run.Demo(*seed), func(e contract.Event) error {
+	emit := func(e contract.Event) error {
 		if err := enc.Encode(e); err != nil {
 			return err
 		}
@@ -54,13 +60,31 @@ func command(parent context.Context, args []string, stdout, stderr io.Writer) in
 			cancel()
 		}
 		return nil
-	})
+	}
+	var err error
+	var result run.Result
+	if decision == "" {
+		err = run.Execute(ctx, "pa-demo", run.Demo(*seed), emit)
+	} else {
+		var scripted run.ScriptedProvider
+		scripted, err = proposalDemo(*seed)
+		if err == nil {
+			result, err = run.ExecuteProvider(ctx, "pa-demo", scripted, demoHost{decision}, emit)
+		}
+	}
 	if errors.Is(err, context.Canceled) {
 		return 130
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
+	}
+	if result.Phase == run.Suspended {
+		fmt.Fprintln(stderr, "mock proposal suspended; no changes applied")
+		return 75
+	}
+	if result.LastDecision != "" {
+		fmt.Fprintf(stderr, "mock decision: %s; no changes applied\n", result.LastDecision)
 	}
 	return 0
 }
