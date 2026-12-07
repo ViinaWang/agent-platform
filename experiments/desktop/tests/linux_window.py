@@ -136,6 +136,7 @@ def run(scenario, button, status):
 if __name__ == "__main__":
     os.environ["GDK_BACKEND"] = "x11"
     os.environ["NO_AT_BRIDGE"] = "1"
+    os.environ["GTK_THEME"] = "Adwaita:light"
     EVIDENCE.mkdir(exist_ok=True)
     run("allow", "Allow once", "Completed")
     run("deny", "Decline", "Declined")

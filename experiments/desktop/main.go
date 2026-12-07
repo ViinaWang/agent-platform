@@ -38,7 +38,7 @@ func (d *desktop) view(c *ui.Context) {
 		case demo.Waiting:
 			ui.Text(c, "Allow the fixture to display more sample text?")
 			ui.Row(c).Gap(8).Children(func() {
-				if ui.PrimaryButton(c.Key("allow"), "Allow once").Clicked() {
+				if ui.Button(c.Key("allow"), "Allow once").Clicked() {
 					d.next = now.Add(interval)
 					d.run.Decide(true)
 					c.After(interval)
@@ -49,7 +49,7 @@ func (d *desktop) view(c *ui.Context) {
 			})
 		case demo.Running:
 		default:
-			if ui.PrimaryButton(c.Key("start"), "Start demo").Clicked() {
+			if ui.Button(c.Key("start"), "Start demo").Clicked() {
 				d.next = now.Add(interval)
 				d.run.Start()
 				c.After(interval)
