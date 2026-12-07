@@ -60,6 +60,10 @@ func (h *Host) openParent() (*os.Root, string, error) {
 			base.Close()
 			return nil, "", policy.ErrScope
 		}
+		if err := rejectProtectedIdentity(base, fi); err != nil {
+			base.Close()
+			return nil, "", err
+		}
 		next, err := base.OpenRoot(part)
 		base.Close()
 		if err != nil {
@@ -79,13 +83,34 @@ func (h *Host) openParent() (*os.Root, string, error) {
 	return base, parts[len(parts)-1], nil
 }
 
-func textFile(parent *os.Root, leaf string) (string, fs.FileInfo, error) {
+// Root.Lstat supplies handle-based identity on Windows. Compare identity, not
+// only spelling: an alternate filename must not authorize Git metadata.
+func rejectProtectedIdentity(parent *os.Root, selected fs.FileInfo) error {
+	git, err := parent.Lstat(".git")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !git.IsDir() && !git.Mode().IsRegular() || os.SameFile(selected, git) {
+		return policy.ErrScope
+	}
+	return nil
+}
+
+func textFile(parent *os.Root, leaf string, selected bool) (string, fs.FileInfo, error) {
 	fi, err := parent.Lstat(leaf)
 	if err != nil {
 		return "", nil, err
 	}
 	if !fi.Mode().IsRegular() || fi.Size() > policy.MaxBytes {
 		return "", nil, policy.ErrScope
+	}
+	if selected {
+		if err := rejectProtectedIdentity(parent, fi); err != nil {
+			return "", nil, err
+		}
 	}
 	f, err := parent.Open(leaf)
 	if err != nil {
@@ -123,7 +148,7 @@ func (h *Host) readSelected() (string, error) {
 		return "", err
 	}
 	defer parent.Close()
-	s, _, err := textFile(parent, leaf)
+	s, _, err := textFile(parent, leaf, true)
 	return s, err
 }
 
@@ -182,7 +207,7 @@ func (h *Host) Apply(ctx context.Context, p Review) (result error) {
 		return beforeReplaceError(err)
 	}
 	defer parent.Close()
-	before, info, err := textFile(parent, leaf)
+	before, info, err := textFile(parent, leaf, true)
 	if err != nil {
 		return beforeReplaceError(err)
 	}
@@ -212,7 +237,7 @@ func (h *Host) Apply(ctx context.Context, p Review) (result error) {
 	if !os.SameFile(a, b) {
 		return stale()
 	}
-	now, nowInfo, err := textFile(current, currentLeaf)
+	now, nowInfo, err := textFile(current, currentLeaf, true)
 	if err != nil {
 		return beforeReplaceError(err)
 	}

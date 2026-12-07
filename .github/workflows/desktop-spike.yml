@@ -62,13 +62,18 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends x11-utils xdotool imagemagick tesseract-ocr tesseract-ocr-eng
+          sudo apt-get install -y --no-install-recommends x11-utils xdotool imagemagick tesseract-ocr tesseract-ocr-eng at-spi2-core dbus-x11 python3-pyatspi
           go build -trimpath -o "${RUNNER_TEMP}/pa-workspace-fixture" github.com/ViinaWang/agent-platform/cmd/pa
           fixture=$(mktemp -d)
           trap 'rm -rf -- "$fixture"' EXIT
           mkdir "$fixture/workspace test" "$fixture/private state"
           "${RUNNER_TEMP}/pa-workspace-fixture" -workspace-demo=init -workspace="$fixture/workspace test" -state="$fixture/private state"
           xvfb-run -a -s '-screen 0 1024x768x24' python3 tests/linux_window.py "$fixture/workspace test" "$fixture/private state"
+      - name: Exercise selected-file review through native X11 accessibility controls
+        if: runner.os == 'Linux'
+        timeout-minutes: 4
+        run: |
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/selected_file_x11.py
       - name: Preserve CI evidence
         if: always()
         uses: actions/upload-artifact@v7

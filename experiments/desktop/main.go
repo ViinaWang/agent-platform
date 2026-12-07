@@ -157,10 +157,14 @@ func main() {
 	}
 	defer d.cancel()
 	mygo.App.WhenReady(func() {
-		window := mygo.NewWindow(mygo.WindowOptions{
+		options := mygo.WindowOptions{
 			Title: title, Width: 640, Height: 480,
 			Content: ui.View(d.view),
-		})
+		}
+		if d.selected != nil {
+			options.Height = 700
+		}
+		window := mygo.NewWindow(options)
 		window.OnClosed(func() { d.cancel(); stop() })
 	})
 	if err := mygo.App.Run(); err != nil {

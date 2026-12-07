@@ -183,6 +183,7 @@ func execute(ctx context.Context, h *filework.Host, r Request) (Reply, error) {
 	id := r.runID()
 	out := Reply{RunID: id}
 	var actionErr error
+	applyStarted := false
 	switch r.Action {
 	case Status:
 	case Preview:
@@ -214,9 +215,16 @@ func execute(ctx context.Context, h *filework.Host, r Request) (Reply, error) {
 			err = ErrRefMismatch
 		}
 		if err == nil {
+			applyStarted = true
 			err = h.Apply(ctx, p)
 		}
 		actionErr = err
+	}
+	if cause := ctx.Err(); cause != nil {
+		if applyStarted {
+			out.State = journal.Uncertain
+		}
+		return out, errors.Join(actionErr, cause)
 	}
 	state, statusErr := h.Status(ctx, id, Frame)
 	out.State = state

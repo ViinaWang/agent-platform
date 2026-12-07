@@ -1,6 +1,7 @@
 package filereview
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"os"
@@ -122,4 +123,25 @@ func TestStaleTargetPreservesExternalEdit(t *testing.T) {
 		t.Fatalf("stale status: %+v (%v)", out, err)
 	}
 	checkFile(t, file, "external edit")
+}
+
+func TestCancelledPreviewDoesNotInitializeState(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	root, state := t.TempDir(), t.TempDir()
+	target := filepath.Join(root, "guide.txt")
+	if err := os.WriteFile(target, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	draft := "replacement"
+	out, err := Execute(ctx, Selection{Root: root, State: state, Target: "guide.txt", Backend: "files", Create: true},
+		Request{Action: Preview, RunID: "cancel-test", Draft: &draft})
+	if !errors.Is(err, context.Canceled) || out.State != "" || out.Reference != nil {
+		t.Fatalf("cancelled preview produced state: %+v (%v)", out, err)
+	}
+	files, err := os.ReadDir(state)
+	if err != nil || len(files) != 0 {
+		t.Fatalf("cancelled preview initialized state: %v (%v)", files, err)
+	}
+	checkFile(t, target, "original")
 }
