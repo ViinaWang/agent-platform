@@ -9,11 +9,11 @@ import (
 
 func goTo(t *testing.T, n *Navigator, want Route, discard bool) Snapshot {
 	t.Helper()
-	if s, err := n.Navigate(n.Snapshot().Generation, want, discard); err != nil || s.Route != want {
+	s, err := n.Navigate(n.Snapshot().Generation, want, discard)
+	if err != nil || s.Route != want {
 		t.Fatalf("navigate to %d: %+v (%v)", want, s, err)
-	} else {
-		return s
 	}
+	return s
 }
 
 func chooseLocalSession(t *testing.T, n *Navigator) Snapshot {
