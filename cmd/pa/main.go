@@ -61,16 +61,14 @@ func command(parent context.Context, args []string, stdout, stderr io.Writer) in
 		}
 		return nil
 	}
-	var err error
 	var result run.Result
-	if decision == "" {
-		err = run.Execute(ctx, "pa-demo", run.Demo(*seed), emit)
-	} else {
-		var scripted run.ScriptedProvider
-		scripted, err = proposalDemo(*seed)
-		if err == nil {
-			result, err = run.ExecuteProvider(ctx, "pa-demo", scripted, demoHost{decision}, emit)
+	scripted, err := streamDemo(*seed, decision != "")
+	if err == nil {
+		var host run.Host
+		if decision != "" {
+			host = demoHost{decision}
 		}
+		result, err = run.ExecuteProvider(ctx, "pa-demo", scripted, host, emit)
 	}
 	if errors.Is(err, context.Canceled) {
 		return 130
