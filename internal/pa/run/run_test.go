@@ -79,3 +79,18 @@ func TestSinkFailureStopsDelivery(t *testing.T) {
 		t.Fatalf("got calls=%d err=%v", calls, err)
 	}
 }
+
+func TestCanceledTerminalSinkFailureTakesPrecedence(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	broken := errors.New("broken sink")
+	err := Execute(ctx, "unit", Demo(0), func(e contract.Event) error {
+		if e.Kind == contract.Canceled {
+			return broken
+		}
+		return nil
+	})
+	if !errors.Is(err, broken) || errors.Is(err, context.Canceled) {
+		t.Fatalf("expected terminal sink failure, got %v", err)
+	}
+}
