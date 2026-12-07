@@ -30,6 +30,11 @@ func command(parent context.Context, args []string, stdout, stderr io.Writer) in
 	seed := flags.Uint64("seed", 0, "mock fixture seed")
 	cancelAfter := flags.Int("cancel-after", -1, "cancel after this many deltas; -1 disables")
 	scenario := flags.String("scenario", "", "mock proposal decision: approve, reject or suspend; no workspace edits")
+	wsAction := flags.String("workspace-demo", "", "disposable README workflow: init, preview, approve, reject, apply, status")
+	wsDir := flags.String("workspace", "", "absolute disposable workspace directory")
+	wsState := flags.String("state", "", "absolute dedicated demo state directory")
+	wsID := flags.String("run-id", "", "host-selected review identity")
+	wsVersion := flags.String("expect-version", "", "exact reviewed version in approve/reject/apply")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -38,6 +43,17 @@ func command(parent context.Context, args []string, stdout, stderr io.Writer) in
 	}
 	if flags.NArg() != 0 || *cancelAfter < -1 {
 		fmt.Fprintln(stderr, "unexpected arguments; see -help")
+		return 2
+	}
+	if *wsAction != "" {
+		if *scenario != "" || *seed != 0 || *cancelAfter != -1 {
+			fmt.Fprintln(stderr, "workspace demo cannot be combined with streaming fixture options")
+			return 2
+		}
+		return workspaceDemo(parent, workspaceArgs{*wsAction, *wsDir, *wsState, *wsID, *wsVersion}, stdout, stderr)
+	}
+	if *wsDir != "" || *wsState != "" || *wsID != "" || *wsVersion != "" {
+		fmt.Fprintln(stderr, "workspace arguments require -workspace-demo")
 		return 2
 	}
 	decision := run.Decision(*scenario)
@@ -62,7 +78,12 @@ func command(parent context.Context, args []string, stdout, stderr io.Writer) in
 		return nil
 	}
 	var result run.Result
-	scripted, err := streamDemo(*seed, decision != "")
+	var replacement *string
+	if decision != "" {
+		mockReplacement := "Synthetic documentation only.\n"
+		replacement = &mockReplacement
+	}
+	scripted, err := streamDemo(*seed, replacement)
 	if err == nil {
 		var host run.Host
 		if decision != "" {

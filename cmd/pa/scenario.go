@@ -16,12 +16,12 @@ func (h demoHost) Propose(ctx context.Context, _ run.Proposal) (run.Decision, er
 	return h.decision, nil
 }
 
-func streamDemo(seed uint64, proposal bool) (run.ScriptedProvider, error) {
+func streamDemo(seed uint64, replacement *string) (run.ScriptedProvider, error) {
 	chunks := run.Demo(seed).Chunks
 	var script run.ScriptedProvider
 	rows := []map[string]any{{"type": "delta", "text": chunks[0]}}
-	if proposal {
-		rows = append(rows, map[string]any{"type": "proposal", "path": "README.md", "replacement": "Synthetic documentation only.\n"})
+	if replacement != nil {
+		rows = append(rows, map[string]any{"type": "proposal", "path": "README.md", "replacement": *replacement})
 	}
 	for _, chunk := range chunks[1:] {
 		rows = append(rows, map[string]any{"type": "delta", "text": chunk})
