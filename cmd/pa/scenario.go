@@ -16,16 +16,19 @@ func (h demoHost) Propose(ctx context.Context, _ run.Proposal) (run.Decision, er
 	return h.decision, nil
 }
 
-func proposalDemo(seed uint64) (run.ScriptedProvider, error) {
+func streamDemo(seed uint64, proposal bool) (run.ScriptedProvider, error) {
 	chunks := run.Demo(seed).Chunks
 	var script run.ScriptedProvider
-	for _, row := range []map[string]any{
-		{"seq": 1, "type": "delta", "text": chunks[0]},
-		{"seq": 2, "type": "proposal", "path": "README.md", "replacement": "Synthetic documentation only.\n"},
-		{"seq": 3, "type": "delta", "text": chunks[1]},
-		{"seq": 4, "type": "delta", "text": chunks[2]},
-		{"seq": 5, "type": "stop"},
-	} {
+	rows := []map[string]any{{"type": "delta", "text": chunks[0]}}
+	if proposal {
+		rows = append(rows, map[string]any{"type": "proposal", "path": "README.md", "replacement": "Synthetic documentation only.\n"})
+	}
+	for _, chunk := range chunks[1:] {
+		rows = append(rows, map[string]any{"type": "delta", "text": chunk})
+	}
+	rows = append(rows, map[string]any{"type": "stop"})
+	for i, row := range rows {
+		row["seq"] = i + 1
 		line, err := json.Marshal(row)
 		if err != nil {
 			return run.ScriptedProvider{}, err
