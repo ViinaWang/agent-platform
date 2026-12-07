@@ -169,7 +169,19 @@ func main() {
 	defer stop()
 	d := &desktop{parent: ctx}
 	title := "Personal Agent - Desktop fixture"
-	if len(os.Args) == 2 && os.Args[1] == "--selected-file-review" {
+	if len(os.Args) >= 2 && os.Args[1] == localSessionProviderFlag {
+		setup, err := parseLocalSessionProviderLaunch(os.Args[2:], os.LookupEnv)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			fmt.Fprintln(os.Stderr, "Usage: pa-desktop --local-session-provider -state=ABS -session-id=ID -endpoint=HTTPS -model=MODEL [-max-completion-tokens=N] [-token-env=NAME]")
+			os.Exit(2)
+		}
+		d.sessionSend = &sessionSendPanel{
+			source: newBoundSessionSendSource(setup.client, setup.host, setup.sessionID, setup.route),
+			route: setup.route, live: true,
+		}
+		title = "Personal Agent - Local session provider"
+	} else if len(os.Args) == 2 && os.Args[1] == "--selected-file-review" {
 		d.selected = &filePanel{}
 		title = "Personal Agent - Selected file review"
 	} else if len(os.Args) == 2 && os.Args[1] == "--sessions" {

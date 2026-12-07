@@ -2,7 +2,7 @@ name: Desktop spike
 
 on:
   push:
-    branches: ['feature/pa-desktop', 'feature/pa-desktop-smoke', 'feature/pa-desktop-review', 'feature/pa-desktop-workspace', 'feature/pa-cumulative', 'feature/pa-file-review', 'feature/pa-install-candidate', 'feature/pa-session-ui', 'feature/pa-local-sessions', 'feature/pa-workbench-ui', 'feature/pa-local-workbench', 'feature/pa-workbench-review-ui', 'feature/pa-workbench-review', 'feature/pa-session-send-ui', 'feature/pa-session-provider', 'feature/pa-session-provider-launch']
+    branches: ['feature/pa-desktop', 'feature/pa-desktop-smoke', 'feature/pa-desktop-review', 'feature/pa-desktop-workspace', 'feature/pa-cumulative', 'feature/pa-file-review', 'feature/pa-install-candidate', 'feature/pa-session-ui', 'feature/pa-local-sessions', 'feature/pa-workbench-ui', 'feature/pa-local-workbench', 'feature/pa-workbench-review-ui', 'feature/pa-workbench-review', 'feature/pa-session-send-ui', 'feature/pa-session-provider', 'feature/pa-session-provider-launch', 'feature/pa-session-provider-desktop', 'feature/pa-local-session-provider']
     paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', '.github/workflows/pa-package-smoke.yml', '.github/workflows/ci.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/pa/workspace/**', 'internal/pa/workspacedemo/**', 'internal/pa/filereview/**', 'internal/pa/filework/**', 'internal/pa/sessionclient/**', 'internal/pa/sessionstore/**', 'internal/pa/sessionmodel/**', 'internal/pa/provider/**', 'internal/pa/contracts/**', 'internal/pa/scopedread/**', 'internal/pa/evidence/**', 'internal/pa/workbench/**', 'cmd/pa/**', 'internal/pa/journal/**', 'internal/contract/**', 'go.mod', 'go.sum']
   pull_request:
     paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', '.github/workflows/pa-package-smoke.yml', '.github/workflows/ci.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/pa/workspace/**', 'internal/pa/workspacedemo/**', 'internal/pa/filereview/**', 'internal/pa/filework/**', 'internal/pa/sessionclient/**', 'internal/pa/sessionstore/**', 'internal/pa/sessionmodel/**', 'internal/pa/provider/**', 'internal/pa/contracts/**', 'internal/pa/scopedread/**', 'internal/pa/evidence/**', 'internal/pa/workbench/**', 'cmd/pa/**', 'internal/pa/journal/**', 'internal/contract/**', 'go.mod', 'go.sum']
@@ -104,6 +104,11 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 5
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/session_send_x11.py
+      - name: Exercise the combined local session provider through real X11 and trusted loopback TLS
+        if: runner.os == 'Linux' && github.ref_name == 'feature/pa-local-session-provider'
+        timeout-minutes: 6
+        run: |
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/session_provider_x11.py "$RUNNER_TEMP/pa-workspace-fixture"
       - name: Preserve CI evidence
         if: always()
         uses: actions/upload-artifact@v7
