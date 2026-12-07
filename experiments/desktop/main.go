@@ -69,7 +69,7 @@ func main() {
 	d := &desktop{}
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{
-			Title: "Personal Agent · Desktop fixture", Width: 640, Height: 480,
+			Title: "Personal Agent - Desktop fixture", Width: 640, Height: 480,
 			Content: ui.View(d.view),
 		})
 	})
