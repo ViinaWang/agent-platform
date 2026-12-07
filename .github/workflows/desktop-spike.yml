@@ -2,10 +2,10 @@ name: Desktop spike
 
 on:
   push:
-    branches: ['feature/pa-desktop', 'feature/pa-desktop-smoke', 'feature/pa-desktop-review']
-    paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/contract/**', 'go.mod', 'go.sum']
+    branches: ['feature/pa-desktop', 'feature/pa-desktop-smoke', 'feature/pa-desktop-review', 'feature/pa-desktop-workspace']
+    paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/pa/workspace/**', 'internal/pa/workspacedemo/**', 'internal/pa/journal/**', 'internal/contract/**', 'go.mod', 'go.sum']
   pull_request:
-    paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/contract/**', 'go.mod', 'go.sum']
+    paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/pa/workspace/**', 'internal/pa/workspacedemo/**', 'internal/pa/journal/**', 'internal/contract/**', 'go.mod', 'go.sum']
 
 permissions:
   contents: read
@@ -49,7 +49,7 @@ jobs:
           go test -mod=readonly -v -count=1 -coverprofile=evidence/coverage.out ./... 2>&1 | tee evidence/test.log
       - name: Race detector on the host bridge
         if: runner.os == 'Linux'
-        run: go test -race -mod=readonly -count=1 ./internal/...
+        run: go test -race -mod=readonly -count=1 ./...
       - name: Build unsigned native binary
         run: |
           set -euo pipefail
@@ -58,12 +58,17 @@ jobs:
           CGO_ENABLED=0 go build -mod=readonly -trimpath -o "dist/pa-desktop$suffix" .
       - name: Exercise native approval controls on virtual X11
         if: runner.os == 'Linux'
-        timeout-minutes: 3
+        timeout-minutes: 7
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends x11-utils xdotool imagemagick tesseract-ocr tesseract-ocr-eng
-          xvfb-run -a -s '-screen 0 1024x768x24' python3 tests/linux_window.py
+          go build -trimpath -o "${RUNNER_TEMP}/pa-workspace-fixture" github.com/ViinaWang/agent-platform/cmd/pa
+          fixture=$(mktemp -d)
+          trap 'rm -rf -- "$fixture"' EXIT
+          mkdir "$fixture/workspace test" "$fixture/private state"
+          "${RUNNER_TEMP}/pa-workspace-fixture" -workspace-demo=init -workspace="$fixture/workspace test" -state="$fixture/private state"
+          xvfb-run -a -s '-screen 0 1024x768x24' python3 tests/linux_window.py "$fixture/workspace test" "$fixture/private state"
       - name: Preserve CI evidence
         if: always()
         uses: actions/upload-artifact@v7

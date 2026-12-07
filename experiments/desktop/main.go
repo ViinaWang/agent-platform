@@ -30,6 +30,7 @@ type desktop struct {
 	snapshot review.Snapshot
 	tail     demo.Tail
 	draft    string // Local scratch input; never sent or persisted.
+	local    *localReview
 }
 
 func (d *desktop) start() {
@@ -87,6 +88,10 @@ func (d *desktop) cancel() {
 func literal(s string) string { return strconv.QuoteToGraphic(s) }
 
 func (d *desktop) view(c *ui.Context) {
+	if d.local != nil {
+		d.localView(c)
+		return
+	}
 	d.pump()
 	if d.status == "" {
 		d.status = ready
@@ -114,6 +119,10 @@ func (d *desktop) view(c *ui.Context) {
 			if ui.Button(c.Key("start"), "Start review").Clicked() {
 				d.start()
 			}
+			if ui.Button(c.Key("local"), "Workspace review").Clicked() {
+				d.local = &localReview{}
+				c.Invalidate()
+			}
 		case d.status != canceling:
 			if ui.Button(c.Key("cancel"), "Cancel").Clicked() {
 				d.cancel()
@@ -132,14 +141,16 @@ func (d *desktop) view(c *ui.Context) {
 }
 
 func main() {
-	d := &desktop{parent: context.Background()}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	d := &desktop{parent: ctx}
 	defer d.cancel()
 	mygo.App.WhenReady(func() {
 		window := mygo.NewWindow(mygo.WindowOptions{
 			Title: "Personal Agent - Desktop fixture", Width: 640, Height: 480,
 			Content: ui.View(d.view),
 		})
-		window.OnClosed(d.cancel)
+		window.OnClosed(func() { d.cancel(); stop() })
 	})
 	if err := mygo.App.Run(); err != nil {
 		d.cancel()

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 
 TITLE = "Personal Agent - Desktop fixture"
@@ -133,6 +134,45 @@ def run(scenario, button, status):
             app.wait(timeout=3)
 
 
+def run_workspace(workspace, state):
+    readme = Path(workspace) / "README.md"
+    before = readme.read_bytes()
+    with (EVIDENCE / "workspace-process.log").open("w") as log:
+        app = subprocess.Popen(
+            ["./dist/pa-desktop"], stdout=log, stderr=subprocess.STDOUT
+        )
+        try:
+            window = until_window(app, "workspace")
+            cmd("xdotool", "windowfocus", "--sync", window)
+            ready = expect(app, window, "workspace-ready", ("Workspace review",))
+            click(window, ready, "Workspace review")
+            setup = expect(app, window, "workspace-setup", ("Workspace path", "State path", "Preview README"))
+            click(window, setup, "Workspace path")
+            cmd("xdotool", "type", "--clearmodifiers", "--", workspace)
+            click(window, setup, "State path")
+            cmd("xdotool", "type", "--clearmodifiers", "--", state)
+            click(window, setup, "Preview README")
+            gate = expect(app, window, "workspace-gate", ("Preview ready", "Before", "After", "Approve review", "Reject review"))
+            click(window, gate, "Approve review")
+            approved = expect(app, window, "workspace-approved", ("Approved README unchanged", "Apply to README"))
+            if readme.read_bytes() != before:
+                raise AssertionError("approve touched the README")
+            click(window, approved, "Apply to README")
+            expect(app, window, "workspace-applied", ("Applied to README",), ("Apply to README",))
+            after = readme.read_bytes()
+            if after == before or b"Original mock documentation" in after:
+                raise AssertionError("separate Apply did not replace the fixture")
+            print("workspace: real X11 preview, approve without write, separate apply", flush=True)
+        finally:
+            if app.poll() is None:
+                app.terminate()
+                try:
+                    app.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    app.kill()
+            app.wait(timeout=3)
+
+
 if __name__ == "__main__":
     os.environ["GDK_BACKEND"] = "x11"
     os.environ["NO_AT_BRIDGE"] = "1"
@@ -141,3 +181,4 @@ if __name__ == "__main__":
     run("allow", "Approve once", "Approved")
     run("deny", "Decline", "Declined")
     run("cancel", "Cancel", "Canceled")
+    run_workspace(sys.argv[1], sys.argv[2])

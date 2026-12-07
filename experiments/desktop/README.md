@@ -20,13 +20,41 @@ indicates when earlier text is discarded. It is not a transcript archive.
 The optional desktop module uses the same checkout's PA runner via a local
 module replacement; the root module does not import the desktop or MyGo.
 
+## Optional local workspace review
+
+Choose **Workspace review** from the idle simulation. Type absolute paths
+for an already initialized PA demo workspace and its disjoint private state
+folder. Select the same state backend used at initialization (files or
+SQLite). The desktop never initializes folders, scans a checkout, persists
+your selection, or runs commands. Use only local, trusted demo folders.
+Windows UNC/device prefixes are refused; the app does not attempt to identify
+network mounts on Unix.
+
+- **Preview README** shows the fixed original and replacement values as
+  literal text, together with the paired paths and a copyable run ID.
+  Text larger than 4096 bytes is not offered for approval.
+- **Approve review** records the digest-bound decision without writing
+  README. **Apply to README** is a separate click and becomes unavailable
+  after the attempt. The host rechecks the reviewed bytes before writing.
+- **Check recorded status** accepts an exact run ID for the same initialized
+  pair. It is read-only, even when status is approved or uncertain. An
+  uncertain result is never replayed. Inspect the file and journal manually.
+
+The host checks the marker pairing and canonical workspace location and uses
+the existing journal/tool semantics; this is not transaction isolation from
+a concurrent noncooperating writer. See [workspace review](../../docs/pa-workspace-demo.md).
+
 ## Verification and limits
 
 - Windows, Linux and macOS: unsigned build, host-bridge tests, in-memory
-  UI interaction and bounded preview tests.
+  UI interaction and bounded preview tests. Local fixture tests cover both
+  backends, paths with spaces and Unicode, rejected/stale/uncertain status,
+  refused pairs and repeated actions.
 - Linux: bridge race detector. Three fresh app processes under GitHub-hosted
   Xvfb exercise native approval, decline and cancellation. Each test clicks
-  actual rendered controls and checks visible outcomes; screenshots are
+  actual rendered controls and checks visible outcomes. A fourth disposable
+  fixture enters both paths, approves without changing the file, and then
+  applies explicitly. Screenshots are
   window-only and contain synthetic text.
 - Not verified: real Windows/macOS desktop interaction, Wayland, Chinese IME
   composition, accessibility, physical GPU frame pacing, signing or packaging.
