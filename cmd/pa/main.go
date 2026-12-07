@@ -37,6 +37,9 @@ func command(parent context.Context, args []string, stdout, stderr io.Writer) in
 	if len(args) > 0 && args[0] == "review-file" {
 		return runFileReviewCommand(parent, args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "sessions" {
+		return runSessionsCommand(parent, args[1:], stdout, stderr)
+	}
 	flags := flag.NewFlagSet("pa", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	seed := flags.Uint64("seed", 0, "mock fixture seed")

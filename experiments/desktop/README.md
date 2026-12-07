@@ -44,6 +44,30 @@ The host checks the marker pairing and canonical workspace location and uses
 the existing journal/tool semantics; this is not transaction isolation from
 a concurrent noncooperating writer. See [workspace review](../../docs/pa-workspace-demo.md).
 
+## Read-only sessions prototype
+
+Start the desktop binary with `--sessions` to open the separate sessions
+panel. Without that flag the ordinary simulation and explicit approval
+controls are unchanged. This slice uses a local, immutable mock reader;
+it is not yet wired to a real session database, a provider or a workspace.
+Reopening pulls the committed fixture again rather than restoring UI state.
+
+- Switch between the two sample sessions and reopen the saved turns.
+  The view distinguishes previously saved text, a read result, and a
+  historical approval reference. None is an actionable tool or approval.
+- Start the mock preview and finish or interrupt it. Neither action saves
+  it as a turn. Switching or reopening discards the preview, and late
+  replies from other sessions cannot change the current history.
+- The view pages bounded history and renders CJK as plain text. Individual
+  stored messages over 768 Unicode code points show an explicit clipping
+  marker; the live preview retains only its last 512 code points.
+  Control and bidi formatting characters are escaped; markup is inert.
+
+Headless UI tests assert the actual CJK strings, read-result label, and
+saved/transient separation. Linux Xvfb separately clicks through the native
+fixture using English labels. This does not test fonts, native Chinese IME,
+real database persistence or Windows/macOS GUI interaction.
+
 ## Verification and limits
 
 - Windows, Linux and macOS: unsigned build, host-bridge tests, in-memory
