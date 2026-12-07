@@ -2,7 +2,7 @@ name: Desktop spike
 
 on:
   push:
-    branches: ['feature/pa-desktop']
+    branches: ['feature/pa-desktop', 'feature/pa-desktop-smoke']
     paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml']
   pull_request:
     paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml']
@@ -53,15 +53,14 @@ jobs:
           suffix=''
           if [[ "$RUNNER_OS" == Windows ]]; then suffix='.exe'; fi
           CGO_ENABLED=0 go build -mod=readonly -trimpath -o "dist/pa-desktop$suffix" .
-      - name: Map the fixture window on a virtual X11 display
+      - name: Exercise native approval controls on virtual X11
         if: runner.os == 'Linux'
+        timeout-minutes: 3
         run: |
           set -euo pipefail
-          if ! command -v xwininfo >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends x11-utils
-          fi
-          xvfb-run -a bash tests/linux-window.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends x11-utils xdotool imagemagick tesseract-ocr tesseract-ocr-eng
+          xvfb-run -a -s '-screen 0 1024x768x24' python3 tests/linux_window.py
       - name: Preserve CI evidence
         if: always()
         uses: actions/upload-artifact@v7

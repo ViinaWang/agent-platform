@@ -20,9 +20,10 @@ const (
 // A ring of Unicode code points bounds both copying and retained memory.
 // The transcript intentionally does not promise grapheme-cluster boundaries.
 type tail struct {
-	data [TailRunes]rune
-	pos  int
-	size int
+	data    [TailRunes]rune
+	pos     int
+	size    int
+	clipped bool
 }
 
 func (t *tail) add(s string) {
@@ -31,6 +32,8 @@ func (t *tail) add(s string) {
 		t.pos = (t.pos + 1) % len(t.data)
 		if t.size < len(t.data) {
 			t.size++
+		} else {
+			t.clipped = true
 		}
 	}
 }
@@ -61,6 +64,8 @@ func (s *Session) Phase() Phase {
 
 func (s *Session) Text() string { return s.tail.String() }
 
+func (s *Session) Clipped() bool { return s.tail.clipped }
+
 func (s *Session) Start() bool {
 	if s.Phase() == Running || s.Phase() == Waiting {
 		return false
@@ -82,9 +87,9 @@ func (s *Session) Tick() {
 		s.tail.add("你好，世界。")
 		s.phase = Waiting
 	case 2:
-		s.tail.add(" Allowed (simulation only).")
+		s.tail.add(strings.Repeat("sample ", 96) + "\nAllowed (simulation only).")
 	case 3:
-		s.tail.add(" Finished.")
+		s.tail.add("\nFinished.")
 		s.phase = Done
 	}
 	s.steps++

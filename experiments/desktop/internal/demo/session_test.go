@@ -14,7 +14,7 @@ func TestBoundedUnicodeTail(t *testing.T) {
 	}
 	want := []rune(strings.Repeat(chunk, TailRunes))
 	got := v.String()
-	if v.size != TailRunes || !utf8.ValidString(got) || got != string(want[len(want)-TailRunes:]) {
+	if v.size != TailRunes || !v.clipped || !utf8.ValidString(got) || got != string(want[len(want)-TailRunes:]) {
 		t.Fatal("ring lost ordering, split a code point, or exceeded the bound")
 	}
 }
@@ -51,10 +51,10 @@ func TestFixtureGuards(t *testing.T) {
 		s.Cancel()
 		s.Decide(true)
 		s.Tick()
-		if s.Phase() != action || s.Text() != last {
+		if s.Phase() != action || s.Text() != last || s.Clipped() != (action == Done) {
 			t.Fatal("late event changed a terminal state")
 		}
-		if !s.Start() || s.Text() != "" {
+		if !s.Start() || s.Text() != "" || s.Clipped() {
 			t.Fatal("new fixture retained old text")
 		}
 	}

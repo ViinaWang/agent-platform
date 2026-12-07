@@ -30,6 +30,9 @@ func TestVisibleDecisions(t *testing.T) {
 			click(tc.button)
 			v.Advance(interval)
 			v.Advance(interval)
+			if v.HasText("Preview limit: last 512 characters") != (tc.want == "Completed") {
+				t.Fatalf("unexpected preview state: %q", v.Texts())
+			}
 			if !v.HasText(tc.want) {
 				t.Fatalf("want %s; got %q", tc.want, v.Texts())
 			}

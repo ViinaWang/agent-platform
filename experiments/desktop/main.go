@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"time"
 
@@ -35,7 +36,7 @@ func (d *desktop) view(c *ui.Context) {
 		ui.Text(c, string(d.run.Phase())).Bold()
 		switch d.run.Phase() {
 		case demo.Waiting:
-			ui.Text(c, "Allow the fixture to display its last two lines?")
+			ui.Text(c, "Allow the fixture to display more sample text?")
 			ui.Row(c).Gap(8).Children(func() {
 				if ui.PrimaryButton(c.Key("allow"), "Allow once").Clicked() {
 					d.next = now.Add(interval)
@@ -58,6 +59,9 @@ func (d *desktop) view(c *ui.Context) {
 			if ui.Button(c.Key("cancel"), "Cancel").Clicked() {
 				d.run.Cancel()
 			}
+		}
+		if d.run.Clipped() {
+			ui.Text(c, fmt.Sprintf("Preview limit: last %d characters", demo.TailRunes))
 		}
 		ui.Scroll(c).Grow(1).Children(func() {
 			ui.Text(c, d.run.Text())
