@@ -49,10 +49,15 @@ type Adapter struct {
 	endpoint *url.URL
 	config   Config
 	client   *http.Client
+	messages []message
 }
 
 func New(c Config) (*Adapter, error) {
-	transport := &http.Transport{
+	return newWithTransport(c, defaultTransport())
+}
+
+func defaultTransport() *http.Transport {
+	return &http.Transport{
 		DialContext: (&net.Dialer{Timeout: 8 * time.Second}).DialContext,
 		ForceAttemptHTTP2: true,
 		TLSHandshakeTimeout: 8 * time.Second,
@@ -62,7 +67,6 @@ func New(c Config) (*Adapter, error) {
 		DisableCompression: true,
 		// Proxy intentionally nil: environment variables cannot reroute it.
 	}
-	return newWithTransport(c, transport)
 }
 
 func newWithTransport(c Config, transport http.RoundTripper) (*Adapter, error) {
@@ -73,6 +77,10 @@ func newWithTransport(c Config, transport http.RoundTripper) (*Adapter, error) {
 		strings.TrimSpace(c.Prompt) == "" || strings.ContainsRune(c.Prompt, 0) {
 		return nil, fmt.Errorf("%w: provide a nonempty UTF-8 prompt within the byte limit", ErrConfig)
 	}
+	return newWithMessages(c, []message{{Role: "user", Content: c.Prompt}}, transport)
+}
+
+func newWithMessages(c Config, messages []message, transport http.RoundTripper) (*Adapter, error) {
 	if len(c.Token) > maxTokenBytes || strings.ContainsFunc(c.Token, func(r rune) bool { return r < 33 || r > 126 }) {
 		return nil, fmt.Errorf("%w: bearer token has invalid characters or length", ErrConfig)
 	}
@@ -83,6 +91,7 @@ func newWithTransport(c Config, transport http.RoundTripper) (*Adapter, error) {
 	return &Adapter{
 		endpoint: u,
 		config: c,
+		messages: messages,
 		client: &http.Client{
 			Transport: transport,
 			Timeout: requestTimeout,
@@ -125,7 +134,7 @@ func (a *Adapter) Open(ctx context.Context) (io.ReadCloser, error) {
 		return nil, err
 	}
 	payload, err := json.Marshal(requestPayload{
-		Model: a.config.Model, Messages: []message{{Role: "user", Content: a.config.Prompt}},
+		Model: a.config.Model, Messages: a.messages,
 		Stream: true, N: 1, MaxCompletionTokens: a.config.MaxCompletionTokens,
 	})
 	if err != nil {
