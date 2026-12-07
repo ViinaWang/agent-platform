@@ -70,6 +70,25 @@ function Invoke-Control([string]$name) {
     Write-Host "Invoked native control: $name"
 }
 
+function Select-SavedSession([string]$id, [int]$expectedRevision) {
+    # The list can be refreshed between resolving and invoking this virtual
+    # UIA row. Only selecting/reloading this already identified, read-only
+    # local session may retry for a specifically stale element. No mutating
+    # control (initialize, create, commit) goes through this helper.
+    $name = "Open Local $id"
+    for ($attempt = 1; $attempt -le 4; $attempt++) {
+        try {
+            Invoke-Control $name
+            break
+        } catch {
+            $cause = $_.Exception.GetBaseException()
+            if ($cause -isnot [System.Windows.Automation.ElementNotAvailableException] -or $attempt -eq 4) { throw }
+            Start-Sleep -Milliseconds 150
+        }
+    }
+    $null = Wait-Element "Saved turns through revision $expectedRevision"
+}
+
 function Set-Edit([string]$name, [string]$text) {
     $field = Wait-Element $name $editType ($value::Pattern)
     if ($field.Current.IsReadOnly) { throw "Native edit '$name' is read-only." }
@@ -228,8 +247,7 @@ try {
     $sessions = @((Read-State 'list').sessions)
     if ($sessions.Count -ne 1 -or -not $sessions[0].id) { throw 'The native create must create exactly one session.' }
     $id = $sessions[0].id
-    Invoke-Control "Open Local $id"
-    $null = Wait-Element 'Saved turns through revision 0'
+    Select-SavedSession $id 0
     Assert-Unsaved $id
     Set-Edit 'Local message for mock turn' $fixtureText
     $null = Wait-Element 'Discard local draft'
@@ -246,8 +264,7 @@ try {
     Set-Edit 'Private local session directory' $state
     Invoke-Control 'Open local sessions'
     $null = Wait-Element 'Private local sessions opened.'
-    Invoke-Control "Open Local $id"
-    $null = Wait-Element 'Saved turns through revision 1'
+    Select-SavedSession $id 1
     $null = Wait-Element "You: $fixtureText"
     Assert-Saved $id
     $field = Wait-Element 'Local message for mock turn' $editType ($value::Pattern)

@@ -56,8 +56,12 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $root = Join-Path $env:RUNNER_TEMP 'pa-windows-home-probe'
           $pkg = Join-Path $root 'unpacked/pa-desktop-windows-amd64'
-          powershell.exe -NoProfile -NoLogo -NonInteractive -MTA -File './packaging/windows_home_smoke.ps1' -Executable (Join-Path $pkg 'pa-desktop.exe') -Cli (Join-Path $pkg 'bin/pa.exe') -WorkDir (Join-Path $root 'empty') -Evidence (Join-Path $root 'evidence')
-          if ($LASTEXITCODE -ne 0) { throw 'Native Windows interaction was not verified.' }
+          foreach ($round in 1..3) {
+            $roundLogs = Join-Path $root "evidence/$round"
+            $null = New-Item -ItemType Directory -Path $roundLogs
+            powershell.exe -NoProfile -NoLogo -NonInteractive -MTA -File './packaging/windows_home_smoke.ps1' -Executable (Join-Path $pkg 'pa-desktop.exe') -Cli (Join-Path $pkg 'bin/pa.exe') -WorkDir (Join-Path $root 'empty') -Evidence $roundLogs
+            if ($LASTEXITCODE -ne 0) { throw "Native Windows interaction was not verified in independent round $round." }
+          }
       - name: Upload probe evidence
         if: always()
         uses: actions/upload-artifact@v7
