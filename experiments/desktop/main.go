@@ -28,6 +28,7 @@ const (
 
 type desktop struct {
 	home *homeRuntime
+	homePanel *homePanel
 	homeLookupEnv func(string) (string, bool)
 	parent   context.Context
 	run      *review.Session
@@ -98,6 +99,10 @@ func (d *desktop) cancel() {
 func literal(s string) string { return strconv.QuoteToGraphic(s) }
 
 func (d *desktop) view(c *ui.Context) {
+	if d.homePanel != nil {
+		d.homePanel.view(c)
+		return
+	}
 	if d.sessionSend != nil {
 		d.sessionSendView(c)
 		return
@@ -171,7 +176,13 @@ func main() {
 	defer stop()
 	d := &desktop{parent: ctx}
 	title := "Personal Agent - Desktop fixture"
-	if len(os.Args) >= 2 && os.Args[1] == localSessionProviderFlag {
+	if len(os.Args) == 1 {
+		d.home, d.homeLookupEnv = &homeRuntime{}, os.LookupEnv
+		d.homePanel = &homePanel{driver: d}
+		title = "Personal Agent - Home"
+	} else if len(os.Args) == 2 && os.Args[1] == "--review-fixture" {
+		// Preserve the former no-argument synthetic desktop for developers.
+	} else if len(os.Args) >= 2 && os.Args[1] == localSessionProviderFlag {
 		setup, err := parseLocalSessionProviderLaunch(os.Args[2:], os.LookupEnv)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -223,8 +234,11 @@ func main() {
 		if d.workbench != nil || d.sessionSend != nil {
 			options.Width, options.Height = 780, 720
 		}
+		if d.home != nil {
+			options.Width, options.Height = 960, 720
+		}
 		window := mygo.NewWindow(options)
-		window.OnClosed(func() { d.cancel(); stop() })
+		window.OnClosed(func() { d.cancel(); d.closeHome(); stop() })
 	})
 	if err := mygo.App.Run(); err != nil {
 		d.cancel()
