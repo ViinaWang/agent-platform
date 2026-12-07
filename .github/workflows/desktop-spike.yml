@@ -1,0 +1,65 @@
+name: Desktop spike
+
+on:
+  push:
+    branches: ['feature/pa-desktop']
+    paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml']
+  pull_request:
+    paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Native build and headless UI on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/desktop
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Resolve pinned dependency graph
+        run: |
+          set -euo pipefail
+          mkdir -p evidence dist
+          go version | tee evidence/toolchain.txt
+          go mod tidy
+          cat go.mod go.sum
+          go mod verify
+      - name: Verify fixtures and UI with no desktop session
+        run: |
+          set -euo pipefail
+          go vet -mod=readonly ./...
+          go test -mod=readonly -v -count=1 -coverprofile=evidence/coverage.out ./... 2>&1 | tee evidence/test.log
+      - name: Build unsigned native binary
+        run: |
+          set -euo pipefail
+          suffix=''
+          if [[ "$RUNNER_OS" == Windows ]]; then suffix='.exe'; fi
+          CGO_ENABLED=0 go build -mod=readonly -trimpath -o "dist/pa-desktop$suffix" .
+      - name: Preserve CI evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pa-desktop-${{ matrix.os }}
+          path: |
+            experiments/desktop/dist/
+            experiments/desktop/evidence/
+          if-no-files-found: warn
+          retention-days: 14
