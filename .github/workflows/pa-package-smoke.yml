@@ -1,0 +1,163 @@
+name: PA Desktop packages
+
+on:
+  push:
+    branches: ['feature/pa-package-smoke', 'feature/pa-cumulative', 'feature/pa-install-candidate']
+    paths:
+      - '.github/workflows/pa-package-smoke.yml'
+      - 'experiments/desktop/**'
+      - 'internal/pa/**'
+      - 'internal/contract/**'
+      - 'go.mod'
+      - 'go.sum'
+  pull_request:
+    paths:
+      - '.github/workflows/pa-package-smoke.yml'
+      - 'experiments/desktop/**'
+      - 'internal/pa/**'
+      - 'internal/contract/**'
+      - 'go.mod'
+      - 'go.sum'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/desktop
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Materialize CI sources with LF on Windows
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          # go mod tidy rewrites go.mod with LF. Avoid a CRLF-only dirty
+          # index stamp from the Windows runner's default Git config.
+          git config --local core.autocrlf false
+          git config --local core.eol lf
+          git -C "$GITHUB_WORKSPACE" checkout-index --all --force --index
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Package an exact clean-checkout build
+        run: |
+          set -euo pipefail
+          pkg_root="$(python -c 'import os; from pathlib import Path; print((Path(os.environ["RUNNER_TEMP"])/"pa-package").as_posix())')"
+          pkg_base="pa-desktop-$(go env GOOS)-$(go env GOARCH)"
+          printf 'PKG_ROOT=%s\nPKG_BASE=%s\n' "$pkg_root" "$pkg_base" >> "$GITHUB_ENV"
+          mkdir -p "$pkg_root/evidence" "$pkg_root/unpacked" "$pkg_root/empty"
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+          go mod verify
+          go vet -mod=readonly ./...
+          git status --porcelain=v1 --untracked-files=all | tee "$pkg_root/evidence/source-status.txt"
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          test ! -s "$pkg_root/evidence/source-status.txt"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            bin="$pkg_root/pa-desktop.exe"
+            go build -mod=readonly -trimpath -buildvcs=true -ldflags=-H=windowsgui -o "$bin" .
+          else
+            bin="$pkg_root/pa-desktop"
+            go build -mod=readonly -trimpath -buildvcs=true -o "$bin" .
+          fi
+          python packaging/package.py build --binary "$bin" --stage "$pkg_root/stage" --out "$pkg_root/download" |
+            tee "$pkg_root/evidence/package.log"
+          go test -mod=readonly -count=1 -v ./... 2>&1 | tee "$pkg_root/evidence/test.log"
+      - name: Extract Linux archive
+        if: runner.os == 'Linux'
+        run: tar -xzf "$PKG_ROOT/download/$PKG_BASE.tar.gz" -C "$PKG_ROOT/unpacked"
+      - name: Extract Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:PKG_ROOT ("download/" + $env:PKG_BASE + ".zip")
+          Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $env:PKG_ROOT "unpacked")
+      - name: Extract macOS app archive
+        if: runner.os == 'macOS'
+        run: ditto -x -k "$PKG_ROOT/download/$PKG_BASE.zip" "$PKG_ROOT/unpacked"
+      - name: Verify clean extraction, checksums, platform and metadata
+        run: |
+          set -euo pipefail
+          python packaging/package.py verify --package "$PKG_ROOT/unpacked/$PKG_BASE" --out "$PKG_ROOT/download" |
+            tee "$PKG_ROOT/evidence/verify.log"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            bundle="$PKG_ROOT/unpacked/$PKG_BASE/PA Desktop.app"
+            plutil -lint "$bundle/Contents/Info.plist" | tee "$PKG_ROOT/evidence/plist.log"
+            otool -L "$bundle/Contents/MacOS/pa-desktop" | tee "$PKG_ROOT/evidence/native-dependencies.txt"
+          elif [[ "$RUNNER_OS" == Linux ]]; then
+            readelf -d "$PKG_ROOT/unpacked/$PKG_BASE/pa-desktop" | tee "$PKG_ROOT/evidence/native-dependencies.txt"
+          fi
+      - name: Exercise the packaged Linux window under Xvfb
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends x11-utils xdotool imagemagick tesseract-ocr tesseract-ocr-eng at-spi2-core dbus-x11 python3-pyatspi
+          ldconfig -p | grep 'libgtk-3.so.0' | tee "$PKG_ROOT/evidence/gtk3.txt"
+          xvfb-run -a -s '-screen 0 1024x768x24' python packaging/linux_smoke.py \
+            "$PKG_ROOT/unpacked/$PKG_BASE/pa-desktop" "$PKG_ROOT/empty" "$PKG_ROOT/evidence" |
+            tee "$PKG_ROOT/evidence/launch.log"
+      - name: Exercise selected-file review using the extracted Linux binary
+        if: runner.os == 'Linux' && github.ref == 'refs/heads/feature/pa-install-candidate'
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          harness="$PKG_ROOT/selected-file-smoke"
+          mkdir -p "$harness/dist"
+          ln -s "$PKG_ROOT/unpacked/$PKG_BASE/pa-desktop" "$harness/dist/pa-desktop"
+          (
+            cd "$harness"
+            dbus-run-session -- xvfb-run -a -s '-screen 0 1024x768x24' \
+              /usr/bin/python3 "$GITHUB_WORKSPACE/experiments/desktop/tests/selected_file_x11.py"
+          ) 2>&1 | tee "$PKG_ROOT/evidence/selected-file-launch.log"
+          cp -a "$harness/evidence" "$PKG_ROOT/evidence/selected-file"
+      - name: Try native window observation on Windows or macOS
+        if: runner.os != 'Linux'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            bin="$PKG_ROOT/unpacked/$PKG_BASE/PA Desktop.app/Contents/MacOS/pa-desktop"
+          else
+            bin="$PKG_ROOT/unpacked/$PKG_BASE/pa-desktop.exe"
+          fi
+          python packaging/native_smoke.py "$bin" "$PKG_ROOT/empty" 2>&1 |
+            tee "$PKG_ROOT/evidence/launch.log"
+      - name: Upload verified development archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.PKG_BASE }}-package
+          path: ${{ env.PKG_ROOT }}/download/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload package verification evidence
+        if: always() && env.PKG_ROOT != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-evidence-${{ matrix.os }}
+          path: ${{ env.PKG_ROOT }}/evidence/
+          if-no-files-found: ignore
+          retention-days: 14
