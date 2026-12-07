@@ -16,7 +16,10 @@ does not change. Each accepted assignment increments the task's epoch.
 Only the exact current, unexpired grant may complete a task. A canceled task
 becomes terminal immediately; its old lease cannot write after cancellation.
 A completed task also rejects duplicate completion. The grant is scoped to
-this in-memory coordinator instance. It is not authentication, a durable
+this in-memory coordinator instance with an opaque issuer identity. Copying
+its public fields or replaying it to a different coordinator cannot transfer
+write authority. The grant is not serializable for later use. It is not
+authentication, a durable
 ownership claim, a fault-tolerant distributed service, or an exactly-once
 guarantee for external effects. The phase does not integrate with the step
 kernel or change the checkpoint format.

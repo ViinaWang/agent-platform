@@ -34,6 +34,10 @@ const (
 	Canceled State = "canceled"
 )
 
+// leaseIssuer is deliberately nonzero-sized: distinct live allocations must
+// have distinct addresses, even when their values carry no useful data.
+type leaseIssuer byte
+
 // Lease identifies a grant in its issuing Coordinator. It is a fencing token
 // for this simulation, not a security credential or a durable identity.
 type Lease struct {
@@ -41,6 +45,8 @@ type Lease struct {
 	WorkerID  WorkerID
 	Epoch     uint64
 	ExpiresAt int64
+
+	issuer *leaseIssuer
 }
 
 type Task struct {
@@ -51,8 +57,10 @@ type Task struct {
 }
 
 // Coordinator is single-owner and not safe for concurrent calls. Three
-// fixed worker slots each hold at most one live grant.
+// fixed worker slots each hold at most one live grant. A Coordinator must
+// not be copied.
 type Coordinator struct {
+	issuer  *leaseIssuer
 	ttl     int64
 	now     int64
 	tasks   []Task
@@ -64,7 +72,7 @@ func New(ttl int64) (*Coordinator, error) {
 	if ttl < 1 || ttl > MaxTick {
 		return nil, ErrTimeRange
 	}
-	return &Coordinator{ttl: ttl}, nil
+	return &Coordinator{issuer: new(leaseIssuer), ttl: ttl}, nil
 }
 
 func (c *Coordinator) Now() int64 { return c.now }
@@ -106,7 +114,7 @@ func (c *Coordinator) Assign(worker WorkerID) (Lease, error) {
 	c.ready = c.ready[1:]
 	t := &c.tasks[id-1]
 	t.Epoch++
-	t.Lease = Lease{TaskID: id, WorkerID: worker, Epoch: t.Epoch, ExpiresAt: c.now + c.ttl}
+	t.Lease = Lease{TaskID: id, WorkerID: worker, Epoch: t.Epoch, ExpiresAt: c.now + c.ttl, issuer: c.issuer}
 	t.State = Leased
 	*slot = t.Lease
 	return t.Lease, nil
@@ -148,6 +156,9 @@ func (c *Coordinator) AdvanceTo(tick int64) ([]TaskID, error) {
 // Complete accepts exactly the live grant. Completion after expiry, cancel,
 // replacement or earlier completion cannot change any state.
 func (c *Coordinator) Complete(grant Lease) error {
+	if grant.issuer == nil || grant.issuer != c.issuer {
+		return ErrStaleLease
+	}
 	t, found := c.Task(grant.TaskID)
 	if !found || t.State != Leased || t.Lease != grant || c.now >= grant.ExpiresAt {
 		return ErrStaleLease

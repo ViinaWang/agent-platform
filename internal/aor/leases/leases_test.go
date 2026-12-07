@@ -55,7 +55,8 @@ func checkInvariants(t *testing.T, c *Coordinator) {
 		}
 		r, ok := c.Task(l.TaskID)
 		if !ok || r.State != Leased || seen[l.TaskID] || r.Lease != l ||
-			l.WorkerID != WorkerID(i+1) || l.Epoch != r.Epoch || l.Epoch == 0 || l.ExpiresAt <= c.Now() {
+			l.WorkerID != WorkerID(i+1) || l.Epoch != r.Epoch || l.Epoch == 0 ||
+			l.ExpiresAt <= c.Now() || l.issuer == nil || l.issuer != c.issuer {
 			t.Fatalf("invalid live grant: lease=%+v task=%+v", l, r)
 		}
 		seen[l.TaskID] = true
@@ -252,5 +253,36 @@ func TestSeededLeaseInterleavings(t *testing.T) {
 			}
 			checkInvariants(t, c)
 		}
+	}
+}
+
+func TestReceiptCannotCrossCoordinators(t *testing.T) {
+	a, b := setup(t, 3, 2), setup(t, 3, 2)
+	local, foreign := assign(t, a, 1, 1), assign(t, b, 1, 1)
+	bare := foreign
+	bare.issuer = nil
+	compare := local
+	compare.issuer = nil
+	if compare != bare {
+		t.Fatal("fixture must have identical public lease fields")
+	}
+	before := append([]Task(nil), a.tasks...)
+	ready := append([]TaskID(nil), a.ready...)
+	workers, tick := a.workers, a.Now()
+	for _, receipt := range []Lease{foreign, bare} {
+		if err := a.Complete(receipt); !errors.Is(err, ErrStaleLease) {
+			t.Fatal("accepted unowned receipt", err)
+		}
+		if !reflect.DeepEqual(before, a.tasks) || !reflect.DeepEqual(ready, a.ready) || workers != a.workers || a.Now() != tick {
+			t.Fatal("rejected receipt mutated the coordinator")
+		}
+		checkInvariants(t, a)
+		checkInvariants(t, b)
+	}
+	if err := a.Complete(local); err != nil {
+		t.Fatal("local receipt no longer works", err)
+	}
+	if err := b.Complete(foreign); err != nil {
+		t.Fatal("foreign receipt did not work at origin", err)
 	}
 }
