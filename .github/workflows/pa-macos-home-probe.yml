@@ -17,7 +17,6 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 8
     env:
-      PROBE_ROOT: ${{ runner.temp }}/pa-macos-home-probe
       PACKAGE_RUN: '47832008059'
       PACKAGE_ARTIFACT: '16065645890'
       PACKAGE_COMMIT: 'a73668f8cee10b043e572b1830e21bd6f76b6752'
@@ -39,6 +38,8 @@ jobs:
           digest-mismatch: error
       - name: Verify provenance and extract the official package
         shell: bash
+        env:
+          PROBE_ROOT: ${{ runner.temp }}/pa-macos-home-probe
         run: |
           set -euo pipefail
           mkdir -m 700 "$PROBE_ROOT/extracted" "$PROBE_ROOT/empty" "$PROBE_ROOT/evidence"
@@ -81,6 +82,8 @@ jobs:
           plutil -lint "$bundle/Contents/Info.plist"
       - name: Probe the extracted no-argument Home without requesting access
         shell: bash
+        env:
+          PROBE_ROOT: ${{ runner.temp }}/pa-macos-home-probe
         timeout-minutes: 3
         run: |
           set -euo pipefail
