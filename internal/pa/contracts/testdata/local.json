@@ -1,0 +1,15 @@
+{
+  "sessions": {
+    "sessions": [{"id":"session-fixture","revision":1}],
+    "more": false
+  },
+  "turns": {
+    "session": {"id":"session-fixture","revision":1},
+    "turns": [{"session_id":"session-fixture","revision":1,"operation_id":"AAAAAAAAAAAAAAAAAAAAAAAAAA","user_text":"Summarize only the selected note.","assistant_text":"The note records a fixture."}],
+    "more": false
+  },
+  "search": {
+    "hits": [{"path":"docs/note.md","line":{"number":2,"text":"Fixture note: 仓颉\r\n"}}],
+    "truncated": false
+  }
+}
