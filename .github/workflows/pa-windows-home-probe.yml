@@ -7,10 +7,58 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
+  build_windows:
+    name: Build Windows ZIP from the exact verifier branch commit
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/desktop
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 'e372c83e91b58e4dc1773bb866b0b221c1297050'
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Use the same clean-source Windows package recipe
+        run: |
+          set -euo pipefail
+          git config --local core.autocrlf false
+          git config --local core.eol lf
+          git -C "$GITHUB_WORKSPACE" checkout-index --all --force --index
+          export GITHUB_SHA='e372c83e91b58e4dc1773bb866b0b221c1297050'
+          dir="$(python -c 'import os; from pathlib import Path; print((Path(os.environ["RUNNER_TEMP"])/"pa-windows-exact-build").as_posix())')"
+          mkdir -p "$dir"
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(go env GOOS)-$(go env GOARCH)" = windows-amd64
+          go build -mod=readonly -trimpath -buildvcs=true -ldflags=-H=windowsgui -o "$dir/pa-desktop.exe" .
+          go -C ../.. build -mod=readonly -trimpath -buildvcs=true -o "$dir/pa.exe" ./cmd/pa
+          python packaging/package.py build --binary "$dir/pa-desktop.exe" --cli "$dir/pa.exe" --stage "$dir/stage" --out "$dir/download"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pa-desktop-windows-amd64-package
+          path: ${{ runner.temp }}/pa-windows-exact-build/download/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
   probe:
+    needs: build_windows
     name: Verify exact Windows archive independently of other package runners
     runs-on: windows-latest
     timeout-minutes: 12
@@ -32,9 +80,6 @@ jobs:
       - name: Download only the built Windows artifact from exact candidate
         uses: actions/download-artifact@v8
         with:
-          github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: '47838485226'
           name: pa-desktop-windows-amd64-package
           path: ${{ runner.temp }}/pa-windows-home-probe/download
       - name: Extract and independently verify candidate archive provenance
@@ -48,7 +93,7 @@ jobs:
           Expand-Archive -LiteralPath (Join-Path $root 'download/pa-desktop-windows-amd64.zip') -DestinationPath (Join-Path $root 'unpacked')
           # This probe workflow is not the package producer; the archive
           # must be stamped with the exact Windows artifact build SHA.
-          $env:GITHUB_SHA = 'fbd43c76deb02f9b5a0a77400144b1158cd39f8b'
+          $env:GITHUB_SHA = 'e372c83e91b58e4dc1773bb866b0b221c1297050'
           python './packaging/package.py' verify --package (Join-Path $root 'unpacked/pa-desktop-windows-amd64') --out (Join-Path $root 'download')
           if ($LASTEXITCODE -ne 0) { throw 'Downloaded package integrity/provenance check failed.' }
       - name: Exercise actual extracted Windows Home controls
