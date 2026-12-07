@@ -38,8 +38,12 @@ does not save the completed answer; committing the turn is separate.
 The package CI downloads its uploaded archive before verifying both binaries.
 It exercises the extracted CLI with disposable private SQLite. On Linux it
 also uses the extracted app and CLI for real Home/session/review controls and a
-disposable trusted loopback TLS fixture. Windows/macOS check app startup,
-not native interactions. This does not validate customer deployment,
+disposable trusted loopback TLS fixture. The Windows native Home gate also
+uses the extracted app's UI Automation controls for explicit session setup,
+create, mock save and a fresh-process reopen, with a read-only CLI check for
+no save before the explicit button. Its fixture scope is not a proof of
+keyboard/IME, screen-reader quality, review, or provider UX. macOS checks
+startup only. This does not validate customer deployment,
 signing, updates, other CPU targets or a real provider account.
 
 This is not an architecture compatibility matrix. See [the source project](

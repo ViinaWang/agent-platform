@@ -2,7 +2,7 @@ name: PA Desktop packages
 
 on:
   push:
-    branches: ['feature/pa-package-smoke', 'feature/pa-cumulative', 'feature/pa-install-candidate', 'feature/pa-package-current', 'feature/pa-package-offline-home']
+    branches: ['feature/pa-package-smoke', 'feature/pa-cumulative', 'feature/pa-install-candidate', 'feature/pa-package-current', 'feature/pa-package-offline-home', 'feature/pa-package-windows-home']
     paths:
       - '.github/workflows/pa-package-smoke.yml'
       - '.github/workflows/ci.yml'
@@ -204,7 +204,7 @@ jobs:
             "$PKG_ROOT/unpacked/$PKG_BASE/pa-desktop" "$PKG_ROOT/empty" "$PKG_ROOT/evidence" |
             tee "$PKG_ROOT/evidence/launch.log"
       - name: Exercise selected-file review using the extracted Linux binary
-        if: runner.os == 'Linux' && (github.ref_name == 'feature/pa-install-candidate' || github.ref_name == 'feature/pa-package-current' || github.ref_name == 'feature/pa-package-offline-home')
+        if: runner.os == 'Linux' && (github.ref_name == 'feature/pa-install-candidate' || github.ref_name == 'feature/pa-package-current' || github.ref_name == 'feature/pa-package-offline-home' || github.ref_name == 'feature/pa-package-windows-home')
         timeout-minutes: 4
         run: |
           set -euo pipefail
@@ -218,7 +218,7 @@ jobs:
           ) 2>&1 | tee "$PKG_ROOT/evidence/selected-file-launch.log"
           cp -a "$harness/evidence" "$PKG_ROOT/evidence/selected-file"
       - name: Exercise the downloaded local provider app and CLI with trusted private fixture
-        if: runner.os == 'Linux' && (github.ref_name == 'feature/pa-package-current' || github.ref_name == 'feature/pa-package-offline-home')
+        if: runner.os == 'Linux' && (github.ref_name == 'feature/pa-package-current' || github.ref_name == 'feature/pa-package-offline-home' || github.ref_name == 'feature/pa-package-windows-home')
         timeout-minutes: 7
         run: |
           set -euo pipefail
@@ -233,7 +233,7 @@ jobs:
           ) 2>&1 | tee "$PKG_ROOT/evidence/local-provider-launch.log"
           cp -a "$harness/evidence" "$PKG_ROOT/evidence/local-provider"
       - name: Exercise downloaded no-argument Home and CLI through native accessibility controls
-        if: runner.os == 'Linux' && github.ref_name == 'feature/pa-package-offline-home'
+        if: runner.os == 'Linux' && (github.ref_name == 'feature/pa-package-offline-home' || github.ref_name == 'feature/pa-package-windows-home')
         timeout-minutes: 6
         run: |
           set -euo pipefail
@@ -260,6 +260,16 @@ jobs:
           fi
           python packaging/native_smoke.py "$bin" "$PKG_ROOT/empty" 2>&1 |
             tee "$PKG_ROOT/evidence/launch.log"
+      - name: Exercise downloaded Windows Home and CLI through native accessibility controls
+        if: runner.os == 'Windows' && (github.ref_name == 'feature/pa-package-windows-home' || github.head_ref == 'feature/pa-package-windows-home')
+        timeout-minutes: 5
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:PKG_ROOT ("unpacked/" + $env:PKG_BASE)
+          $logs = Join-Path $env:PKG_ROOT 'evidence'
+          & './packaging/windows_home_smoke.ps1' -Executable (Join-Path $archive 'pa-desktop.exe') `
+            -Cli (Join-Path $archive 'bin/pa.exe') -WorkDir (Join-Path $env:PKG_ROOT 'empty') -Evidence $logs
       - name: Upload package verification evidence
         if: always() && env.PKG_ROOT != ''
         uses: actions/upload-artifact@v7
