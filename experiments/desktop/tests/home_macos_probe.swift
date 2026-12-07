@@ -166,6 +166,8 @@ private struct SavedPage: Decodable {
 private enum ExerciseFailure: Error, Equatable {
     case unavailable
     case mismatch
+    case action(Int32)
+    case setter(Int32)
 }
 
 private let mockText = "A committed native macOS Home mock turn."
@@ -215,7 +217,8 @@ private final class NativeHome {
 
     func stop() { stopProcess(process) }
 
-    private func find(_ label: String, roles: [String] = [], value: String? = nil) throws -> AXUIElement {
+    private func find(_ label: String, roles: [String] = [], value: String? = nil,
+                      ready: (AXUIElement) -> Bool = { _ in true }) throws -> AXUIElement {
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline && process.isRunning {
             var todo = children(root, kAXWindowsAttribute, 8).filter {
@@ -232,7 +235,7 @@ private final class NativeHome {
                         attribute(node, kAXDescriptionAttribute),
                         actual
                     ]
-                    if names.contains(label), value.map({ matchesEditableValue(node, actual, $0) }) ?? true {
+                    if names.contains(label), value.map({ matchesEditableValue(node, actual, $0) }) ?? true, ready(node) {
                         return node
                     }
                 }
@@ -250,21 +253,29 @@ private final class NativeHome {
         _ = try find(label)
     }
 
-    func press(_ label: String) throws {
-        let control = try find(label, roles: [kAXButtonRole])
-        guard supportsPress(control), AXUIElementPerformAction(control, kAXPressAction as CFString) == .success else {
-            throw ExerciseFailure.unavailable
+    func press(_ label: String, readOnly: Bool = false) throws {
+        let control = try find(label, roles: [kAXButtonRole], ready: supportsPress)
+        let result = AXUIElementPerformAction(control, kAXPressAction as CFString)
+        if result == .success { return }
+        // Re-resolve a discarded element once only on read-only navigation.
+        // Never retry an ambiguous action or repeat a storage mutation.
+        if readOnly && result == .invalidUIElement {
+            let fresh = try find(label, roles: [kAXButtonRole], ready: supportsPress)
+            let refreshed = AXUIElementPerformAction(fresh, kAXPressAction as CFString)
+            if refreshed == .success { return }
+            throw ExerciseFailure.action(refreshed.rawValue)
         }
+        throw ExerciseFailure.action(result.rawValue)
     }
 
     func fill(_ label: String, with text: String) throws {
-        let control = try find(label, roles: [kAXTextFieldRole, kAXTextAreaRole])
-        var settable = DarwinBoolean(false)
-        guard AXUIElementIsAttributeSettable(control, kAXValueAttribute as CFString, &settable) == .success,
-              settable.boolValue,
-              AXUIElementSetAttributeValue(control, kAXValueAttribute as CFString, text as CFString) == .success else {
-            throw ExerciseFailure.unavailable
-        }
+        let control = try find(label, roles: [kAXTextFieldRole, kAXTextAreaRole], ready: { element in
+            var settable = DarwinBoolean(false)
+            return AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success &&
+                settable.boolValue
+        })
+        let result = AXUIElementSetAttributeValue(control, kAXValueAttribute as CFString, text as CFString)
+        guard result == .success else { throw ExerciseFailure.setter(result.rawValue) }
         try requireField(label, value: text)
     }
 
@@ -335,7 +346,7 @@ private func assertSaved(cli: URL, cwd: URL, state: URL, id: String, revision: I
 
 private func openSessions(_ app: NativeHome, state: URL, initialize: Bool) throws {
     try app.show("Offline Home")
-    try app.press("Sessions")
+    try app.press("Sessions", readOnly: true)
     try app.show("Home / Sessions")
     try app.fill(folderField, with: state.path)
     try app.press(initialize ? "Initialize empty private directory" : "Open local sessions")
@@ -364,7 +375,7 @@ private func exercise(app: URL, cwd: URL, cli: URL, observed: Result) -> Result 
         try first.press("Create local session")
         try first.show("Created a local session.")
         let id = try listedSession(cli: cli, cwd: cwd, state: state)
-        try first.press("Open Local " + id)
+        try first.press("Open Local " + id, readOnly: true)
         try first.show("Saved turns through revision 0")
         try assertSaved(cli: cli, cwd: cwd, state: state, id: id, revision: 0)
         revisionChecks.append(0)
@@ -379,18 +390,30 @@ private func exercise(app: URL, cwd: URL, cli: URL, observed: Result) -> Result 
         revisionChecks.append(1)
         milestones.append("exact_mock_pair_committed_and_read")
 
-        step = "dirty draft Keep editing"
+        step = "enter the dirty draft in the native editor"
         try first.fill(messageField, with: dirtyText)
+        // The application offers this real local action only once its
+        // bound input is nonempty. It is observed, never invoked.
+        step = "observe the draft-bound control before navigation"
+        try first.show("Discard local draft")
+        step = "ask to leave the dirty draft"
         try first.press("Home")
+        step = "observe the first dirty navigation prompt"
         try first.show("Discard the unsaved draft?")
+        step = "choose Keep editing"
         try first.press("Keep editing")
+        step = "read the exact kept draft"
         try first.requireField(messageField, value: dirtyText)
         milestones.append("dirty_draft_keep_editing_preserved")
 
-        step = "dirty draft Discard and independent read"
+        step = "observe the kept draft before requesting discard"
+        try first.show("Discard local draft")
         try first.press("Home")
+        step = "observe the second dirty navigation prompt"
         try first.show("Discard the unsaved draft?")
+        step = "choose explicit Discard draft and continue"
         try first.press("Discard draft and continue")
+        step = "read revision one after explicit discard"
         try first.show("Offline Home")
         try assertSaved(cli: cli, cwd: cwd, state: state, id: id, revision: 1)
         revisionChecks.append(1)
@@ -403,16 +426,16 @@ private func exercise(app: URL, cwd: URL, cli: URL, observed: Result) -> Result 
         try fresh.show("Offline Home")
         milestones.append("fresh_process_reached_offline_home")
         step = "fresh Sessions navigation"
-        try fresh.press("Sessions")
+        try fresh.press("Sessions", readOnly: true)
         try fresh.show("Home / Sessions")
         step = "fresh private folder input"
         try fresh.fill(folderField, with: state.path)
         step = "fresh open existing private state"
-        try fresh.press("Open local sessions")
+        try fresh.press("Open local sessions", readOnly: true)
         try fresh.show("Private local sessions opened.")
         milestones.append("fresh_process_opened_existing_private_state")
         step = "fresh selection of the same saved session"
-        try fresh.press("Open Local " + id)
+        try fresh.press("Open Local " + id, readOnly: true)
         try fresh.show("Saved turns through revision 1")
         step = "fresh independent read of the same exact committed pair"
         try assertSaved(cli: cli, cwd: cwd, state: state, id: id, revision: 1)
@@ -425,9 +448,13 @@ private func exercise(app: URL, cwd: URL, cli: URL, observed: Result) -> Result 
                       window: observed.window, offlineHome: observed.offlineHome, controls: observed.controls,
                       stages: milestones, verifiedRevisions: revisionChecks)
     } catch {
-        let detail = (error as? ExerciseFailure) == .unavailable
-            ? "required native action, value, or independent read unavailable"
-            : "workflow assertion or I/O did not verify"
+        let detail: String
+        switch error as? ExerciseFailure {
+        case .action(let code)?: detail = "native AXPress returned code " + String(code)
+        case .setter(let code)?: detail = "native AXValue setter returned code " + String(code)
+        case .unavailable?: detail = "required stable native view or independent read unavailable"
+        default: detail = "workflow assertion or I/O did not verify"
+        }
         return Result(status: "PARTIAL", reason: step + ": " + detail,
                       window: observed.window, offlineHome: observed.offlineHome, controls: observed.controls,
                       stages: milestones, verifiedRevisions: revisionChecks)
