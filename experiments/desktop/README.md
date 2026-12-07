@@ -141,6 +141,31 @@ exact human draft bytes after separate Apply, and refusal if a non-excerpt
 source line changes after approval. Windows/macOS verification is build and
 headless tests only, not native clicks.
 
+## Session send review fixture
+
+`--session-send-fixture` opens a separate, offline window over a small
+in-memory session fixture. The displayed HTTPS endpoint uses the reserved
+`.invalid` domain and is never contacted. There is no credential input,
+configuration write, tool access, or workspace attachment.
+
+1. Choose a fixture session, then a contiguous range of saved pairs or
+   explicitly **Send without saved history**. Enter the new prompt.
+2. **Preview exact send** displays the trusted endpoint/model, complete
+   selected history roles and text, and the exact new prompt. The view
+   refuses incomplete or oversized reviews instead of clipping them
+   (up to eight saved pairs and 32 KiB of combined text).
+3. **Confirm this send** consumes that one preview. Streaming text is
+   explicitly unsaved. Only a complete bounded answer exposes **Commit
+   completed turn**. A separately confirmed commit adds one turn to
+   fixture memory, visible when reopening the session in the same window.
+   It is not saved to disk. Cancellation, stale/failed results and
+   uncertain outcomes do not expose retry or auto-commit controls.
+
+Tests use the offline fixture on all three platforms. Linux native
+AT-SPI tests drive complete, cancelled and stale cases without a model
+endpoint or user data. This is not a live transport or native IME test;
+existing session, workbench and approval windows are unchanged.
+
 ## Verification and limits
 
 - Windows, Linux and macOS: unsigned build, host-bridge tests, in-memory

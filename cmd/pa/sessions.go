@@ -15,6 +15,9 @@ import (
 )
 
 func runSessionsCommand(ctx context.Context, args []string, out, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "provider" {
+		return sessionProviderCommand(ctx, args[1:], os.Stdin, out, stderr, os.LookupEnv)
+	}
 	return sessionsCommand(ctx, args, os.Stdin, out, stderr)
 }
 
@@ -35,6 +38,7 @@ func sessionsCommand(ctx context.Context, args []string, stdin io.Reader, out, s
 		if errors.Is(err, flag.ErrHelp) {
 			flags.SetOutput(stderr)
 			fmt.Fprintln(stderr, "pa sessions: explicitly committed local conversation turns")
+			fmt.Fprintln(stderr, "For a separately confirmed text send: pa sessions provider -help")
 			flags.PrintDefaults()
 			return 0
 		}

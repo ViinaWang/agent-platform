@@ -1,8 +1,9 @@
 # Text-only saved-session provider core
 
-This is an opt-in host library, not a new CLI or desktop mode on this branch.
-The existing offline mock, workspace evidence/review, local sessions, and
-single-prompt provider command keep their current behavior.
+The optional saved-session command works across platforms with a trusted
+terminal and private local session directory. The desktop fixture remains
+offline; it has no live endpoint or credential settings. The existing mock,
+workspace evidence/review, and single-prompt command keep their behavior.
 
 The host explicitly chooses a saved session and its current revision, a
 contiguous range of up to eight user/assistant pairs (or explicit no history),
@@ -36,3 +37,34 @@ or replace the database under an active host.
 
 CI uses deterministic providers and a disposable loopback TLS server only.
 This branch does not verify a real vendor, account, endpoint, or credential.
+
+## Explicit terminal dialogue
+
+Use an already-created saved session, its exact current revision, and an
+endpoint you trust to receive the selected text. For example (replace these
+placeholder values; no default provider is configured):
+
+```sh
+pa sessions provider -state=/absolute/private/sessions -session-id=YOUR_ID \
+  -expected-revision=2 -first=1 -last=2 \
+  -endpoint=https://your-trusted-host.example.invalid/v1/chat/completions \
+  -model=YOUR_MODEL
+```
+
+Use `-no-history` in place of both `-first` and `-last` when you do not
+want to send any saved messages. If the trusted endpoint needs a bearer token,
+name an already supplied environment variable with `-token-env=YOUR_VAR`;
+never put the token itself on the command line.
+
+1. Enter one JSON string on its own line, for example `"Summarize this\nPlease be brief."`.
+2. Read the exact `preview` JSON. If you approve the endpoint and full text,
+   copy its exact `send …` confirmation on a new line. Otherwise stop.
+3. Read the complete `completion` JSON. If you want to store that turn,
+   copy its separate `commit …` confirmation on a new line. Stopping now
+   leaves the saved session unchanged. If the commit result cannot be
+   confirmed, use the displayed operation ID with `pa sessions -action=lookup`.
+
+The JSON printed to stdout contains selected conversation text. Only run the
+command in a terminal/output environment you trust; logging or redirecting
+stdout can retain that text outside PA. Dialogue lines and previews are
+bounded. A missing, wrong, or reused confirmation triggers no further action.
