@@ -51,6 +51,7 @@ func (s *storedSource) Read(ctx context.Context, id sessionview.ID, after uint64
 }
 
 type localSessionResult struct {
+	lease homeLease
 	action string
 	source *storedSource
 	id     sessionview.ID
@@ -66,18 +67,45 @@ type localSessionPanel struct {
 	unconfirmed bool
 }
 
-func (s *sessionPanel) attemptLocal(ctx context.Context, run func() localSessionResult) {
+func (s *sessionPanel) attemptLocal(ctx context.Context, access homeAccess, run func(context.Context) localSessionResult) {
 	if s.local.pending != nil || ctx.Err() != nil {
+		return
+	}
+	ctx, lease, ok := beginHomeAction(s.home, ctx, access)
+	if !ok {
 		return
 	}
 	ch := make(chan localSessionResult, 1)
 	s.local.pending = ch
-	go func() { ch <- run() }()
+	go func() {
+		r := run(ctx)
+		r.lease = lease
+		ch <- r
+	}()
 }
 
 func (s *sessionPanel) connectLocal(ctx context.Context, initialize bool) {
+	if s.local.pending != nil {
+		return
+	}
 	state := s.local.dir
-	s.attemptLocal(ctx, func() localSessionResult {
+	access := homeRead
+	intent := OpenExisting
+	if initialize {
+		access, intent = homeWrite, InitializeEmpty
+	}
+	if s.home != nil {
+		verified, err := ValidateSession(SessionSetup{StateDir: state, Intent: intent})
+		if err != nil {
+			s.local.status = "Select an absolute private local session directory."
+			return
+		}
+		state = verified.StateDir
+		if _, err := s.home.nav.ResetScope(s.home.nav.Snapshot().Generation, false); err != nil {
+			return
+		}
+	}
+	s.attemptLocal(ctx, access, func(ctx context.Context) localSessionResult {
 		client, err := sessionclient.Select(state)
 		if err == nil && initialize {
 			err = client.Initialize(ctx)
@@ -94,7 +122,7 @@ func (s *sessionPanel) createLocal(ctx context.Context) {
 	if source == nil || s.model.Pending() || s.local.unconfirmed {
 		return
 	}
-	s.attemptLocal(ctx, func() localSessionResult {
+	s.attemptLocal(ctx, homeWrite, func(ctx context.Context) localSessionResult {
 		created, err := source.client.Create(ctx)
 		return localSessionResult{action: "create", id: sessionview.ID(created.ID), err: err}
 	})
@@ -109,7 +137,7 @@ func (s *sessionPanel) commitLocalMock(ctx context.Context) {
 	id, user := s.model.Selected.ID, s.local.input
 	expected := contracts.Revision(s.model.History.Revision)
 	op := sessionclient.NewOperationID()
-	s.attemptLocal(ctx, func() localSessionResult {
+	s.attemptLocal(ctx, homeWrite, func(ctx context.Context) localSessionResult {
 		_, err := source.client.CommitMock(ctx, contracts.SessionID(id), expected, op, user, true)
 		return localSessionResult{action: "commit", id: id, op: op, err: err}
 	})
@@ -120,6 +148,10 @@ func (s *sessionPanel) pollLocal(ctx context.Context) {
 	select {
 	case r := <-l.pending:
 		l.pending = nil
+		if !finishHomeAction(s.home, r.lease, errors.Is(r.err, sessionstore.ErrCommitUnknown)) {
+			l.status = "Local action cancelled."
+			return
+		}
 		if r.err != nil {
 			switch {
 			case errors.Is(r.err, sessionstore.ErrCommitUnknown):
@@ -139,6 +171,12 @@ func (s *sessionPanel) pollLocal(ctx context.Context) {
 		}
 		switch r.action {
 		case "connect":
+			if s.home != nil {
+				if _, err := s.home.nav.BindSessions(r.lease.Generation()); err != nil {
+					l.status = "The local session scope is no longer current."
+					return
+				}
+			}
 			l.source, s.source = r.source, r.source
 			l.status = "Private local sessions opened."
 		case "create":
@@ -192,6 +230,10 @@ func (s *sessionPanel) localActions(c *ui.Context, ctx context.Context) {
 	}
 	if s.model.Loaded {
 		ui.TextArea(c, &l.input).Label("Local message for mock turn").MaxLength(4096)
+		if s.home != nil && l.input != "" && ui.Button(c.Key("local-session-discard"), "Discard local draft").Clicked() {
+			l.input = ""
+			_ = s.home.nav.SetDirty(s.home.nav.Snapshot().Generation, false)
+		}
 		if ui.Button(c.Key("local-session-commit"), "Commit mock turn").Clicked() {
 			s.commitLocalMock(ctx)
 		}

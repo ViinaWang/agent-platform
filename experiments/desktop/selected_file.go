@@ -19,12 +19,15 @@ const fileRejected = "Rejected. The file is unchanged."
 const fileUncertain = "Outcome uncertain. Reopen recorded status before any new action."
 
 type fileResult struct {
+	lease homeLease
 	selection filereview.Selection
 	reply filereview.Reply
 	err error
 }
 
 type filePanel struct {
+	home *homeRuntime
+	statusOnly bool
 	root, state, path, draft, lookup string
 	sqlite, create bool
 
@@ -40,7 +43,15 @@ type filePanel struct {
 // Only the host executor crosses the filesystem boundary. The panel takes a
 // value copy of the selected scope and reviewed text before dispatch.
 func (f *filePanel) begin(ctx context.Context, s filereview.Selection, r filereview.Request) {
-	if f.pending != nil {
+	if f.pending != nil || (f.statusOnly && (r.Action != filereview.Status || s.Create)) {
+		return
+	}
+	access := homeRead
+	if r.Action != filereview.Status {
+		access = homeWrite
+	}
+	ctx, lease, ok := beginHomeAction(f.home, ctx, access)
+	if !ok {
 		return
 	}
 	child, stop := context.WithCancel(ctx)
@@ -50,12 +61,12 @@ func (f *filePanel) begin(ctx context.Context, s filereview.Selection, r filerev
 	go func() {
 		reply, err := filereview.Execute(child, s, r)
 		s.Create = false
-		out <- fileResult{selection: s, reply: reply, err: err}
+		out <- fileResult{selection: s, reply: reply, err: err, lease: lease}
 	}()
 }
 
 func (f *filePanel) open(ctx context.Context, statusOnly bool) {
-	if f.pending != nil || f.snapshot.RunID != "" {
+	if f.pending != nil || f.snapshot.RunID != "" || (f.statusOnly && !statusOnly) {
 		return
 	}
 	backend := "files"
@@ -102,8 +113,14 @@ func (f *filePanel) decide(ctx context.Context, a filereview.Action) {
 func (f *filePanel) pump() {
 	select {
 	case result := <-f.pending:
+		land := finishHomeAction(f.home, result.lease, result.reply.State == journal.Uncertain ||
+			errors.Is(result.err, filework.ErrUncertain) || isAmbiguousApply(f.action == filereview.Apply, result.err))
 		f.stop()
 		f.pending, f.stop = nil, nil
+		if !land {
+			f.status = "Recorded status check cancelled."
+			return
+		}
 		f.resolve(result)
 	default:
 	}
@@ -155,14 +172,19 @@ func (d *desktop) selectedView(c *ui.Context) {
 	f := d.selected
 	f.pump()
 	ui.Column(c).Fill().Padding(20).Gap(8).Children(func() {
-		ui.Text(c, "Review one selected file").FontSize(26).Bold()
-		ui.Text(c, "Local host-supplied text only. No file changes until a separate Apply.")
+		if f.statusOnly {
+			ui.Text(c, "Check recorded review status").FontSize(26).Bold()
+			ui.Text(c, "Choose the exact existing local review. No decision or Apply is available here.")
+		} else {
+			ui.Text(c, "Review one selected file").FontSize(26).Bold()
+			ui.Text(c, "Local host-supplied text only. No file changes until a separate Apply.")
+		}
 		if f.status != "" {
 			ui.Text(c, f.status).Bold()
 		}
 		switch {
 		case f.pending != nil:
-			if ui.Button(c.Key("selected-cancel"), "Cancel or stop waiting").Clicked() && f.stop != nil {
+			if f.home == nil && ui.Button(c.Key("selected-cancel"), "Cancel or stop waiting").Clicked() && f.stop != nil {
 				f.stop()
 			}
 		case f.snapshot.RunID == "":
@@ -172,10 +194,12 @@ func (d *desktop) selectedView(c *ui.Context) {
 					ui.TextInput(c, &f.state).Label("Absolute private state").MaxLength(4096)
 					ui.TextInput(c, &f.path).Label("Relative text file (slash form)").MaxLength(1024)
 					ui.Checkbox(c, &f.sqlite, "SQLite state")
-					ui.Checkbox(c, &f.create, "Initialize this empty external state folder")
-					ui.TextArea(c, &f.draft).Label("Exact replacement (local)").MaxLength(maxReviewBytes)
-					if ui.Button(c.Key("selected-preview"), "Preview selected file").Clicked() {
-						f.open(d.parent, false)
+					if !f.statusOnly {
+						ui.Checkbox(c, &f.create, "Initialize this empty external state folder")
+						ui.TextArea(c, &f.draft).Label("Exact replacement (local)").MaxLength(maxReviewBytes)
+						if ui.Button(c.Key("selected-preview"), "Preview selected file").Clicked() {
+							f.open(d.parent, false)
+						}
 					}
 					ui.TextInput(c, &f.lookup).Label("Recorded run ID").MaxLength(256)
 					if ui.Button(c.Key("selected-status"), "Check recorded status").Clicked() {
@@ -197,7 +221,7 @@ func (d *desktop) selectedView(c *ui.Context) {
 					f.decide(d.parent, filereview.Apply)
 				}
 				if ui.Button(c.Key("selected-clear"), "Clear review").Clicked() {
-					d.selected = &filePanel{}
+					d.selected = &filePanel{home: f.home, statusOnly: f.statusOnly}
 					c.Invalidate()
 				}
 			})

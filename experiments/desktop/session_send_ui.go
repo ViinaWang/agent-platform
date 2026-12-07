@@ -41,6 +41,7 @@ const (
 )
 
 type sessionSendReply struct {
+	lease homeLease
 	action sessionSendAction
 	sessions []sendreview.Session
 	preview sendreview.Preview
@@ -52,6 +53,7 @@ type sessionSendReply struct {
 type sendDelta struct{ seal, text string }
 
 type sessionSendPanel struct {
+	home *homeRuntime
 	source sendreview.Source
 	live bool
 	lastAction sessionSendAction
@@ -67,12 +69,32 @@ type sessionSendPanel struct {
 }
 
 func (p *sessionSendPanel) start(ctx context.Context, action sessionSendAction, work func(context.Context, chan<- sendDelta) sessionSendReply) {
+	access := homeRead
+	switch action {
+	case sendDispatch:
+		access = homeSend
+	case sendCommit:
+		access = homeWrite
+	}
+	ctx, lease, ok := beginHomeAction(p.home, ctx, access)
+	if !ok {
+		p.notice = "The selected provider action is no longer available."
+		switch action {
+		case sendPreview:
+			p.model.LandPreview(sendreview.Preview{}, errBoundSessionSend)
+		case sendDispatch:
+			p.model.LandAnswer(sendreview.Answer{Phase: sendreview.Failed, Seal: p.model.Plan.Seal}, nil)
+		case sendCommit:
+			p.model.LandCommit(sendreview.CommitResult{}, errBoundSessionSend)
+		}
+		return
+	}
 	ctx, stop := context.WithCancel(ctx)
 	out, deltas := make(chan sessionSendReply, 1), make(chan sendDelta, 1)
 	p.pending, p.deltas, p.stop, p.lastAction = out, deltas, stop, action
 	go func() {
 		r := work(ctx, deltas)
-		r.action = action
+		r.action, r.lease = action, lease
 		out <- r
 	}()
 }
@@ -87,8 +109,23 @@ func (p *sessionSendPanel) poll() {
 	}
 	select {
 	case r := <-p.pending:
+		uncertain := (r.action == sendDispatch && r.answer.Phase == sendreview.Uncertain) ||
+			(r.action == sendCommit && r.commit.Phase == sendreview.Uncertain)
+		land := finishHomeAction(p.home, r.lease, uncertain)
 		p.stop()
 		p.pending, p.deltas, p.stop = nil, nil, nil
+		if !land {
+			switch r.action {
+			case sendDispatch:
+				p.model.CancelSend()
+				p.model.LandAnswer(sendreview.Answer{}, context.Canceled)
+			case sendPreview:
+				p.model.LandPreview(sendreview.Preview{}, context.Canceled)
+			default:
+				p.notice = "The local read was cancelled."
+			}
+			return
+		}
 		switch r.action {
 		case sendList:
 			if r.err != nil || len(r.sessions) > 8 {
@@ -176,7 +213,11 @@ func (p *sessionSendPanel) send(ctx context.Context) {
 
 func (p *sessionSendPanel) cancel() {
 	if p.model.CancelSend() && p.stop != nil {
-		p.stop()
+		if p.home != nil {
+			_ = p.home.cancel(p.home.nav.Snapshot().Generation)
+		} else {
+			p.stop()
+		}
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 )
 
 type workbenchReply struct {
+	lease homeLease
 	request workbench.Request
 	scope workbench.Scope
 	page workbench.Page
@@ -18,6 +19,7 @@ type workbenchReply struct {
 }
 
 type workbenchPanel struct {
+	home *homeRuntime
 	source workbench.Source
 	fixture, root, query string
 	model workbench.Model
@@ -35,10 +37,31 @@ func (w *workbenchPanel) abandon() {
 }
 
 func (w *workbenchPanel) request(parent context.Context, req workbench.Request, ok bool) {
+	if w.home != nil && w.pending != nil {
+		return
+	}
 	if !ok {
 		if !w.model.Pending() {
 			w.abandon()
 		}
+		return
+	}
+	if w.home != nil && req.Action == workbench.Choose {
+		chosen, err := ValidateWorkspace(WorkspaceSetup{Root: req.Root})
+		if err != nil || chosen.Root != req.Root {
+			w.model.Reject(req)
+			return
+		}
+		at := w.home.nav.Snapshot().Generation
+		// Choosing a root is an explicit replacement, not an inferred reopen.
+		if _, err := w.home.nav.ResetScope(at, true); err != nil {
+			w.model.Reject(req)
+			return
+		}
+	}
+	parent, lease, started := beginHomeAction(w.home, parent, homeRead)
+	if !started {
+		w.model.Reject(req)
 		return
 	}
 	w.abandon()
@@ -47,7 +70,7 @@ func (w *workbenchPanel) request(parent context.Context, req workbench.Request, 
 	w.pending, w.stop = ch, stop
 	source := w.source
 	go func() {
-		out := workbenchReply{request: req}
+		out := workbenchReply{request: req, lease: lease}
 		switch req.Action {
 		case workbench.Choose:
 			out.scope, out.err = source.OpenRoot(ctx, req.Root)
@@ -65,12 +88,22 @@ func (w *workbenchPanel) request(parent context.Context, req workbench.Request, 
 func (w *workbenchPanel) poll() {
 	select {
 	case reply := <-w.pending:
+		land := finishHomeAction(w.home, reply.lease, false)
 		w.abandon()
+		if !land {
+			w.model.Reject(reply.request)
+			return
+		}
 		switch {
 		case reply.err != nil:
 			w.model.Reject(reply.request)
 		case reply.request.Action == workbench.Choose:
 			w.model.SetScope(reply.request, reply.scope)
+			if w.home != nil && w.model.Scope == reply.scope && w.model.Scope.ID != "" {
+				if _, err := w.home.nav.BindWorkspace(reply.lease.Generation()); err != nil {
+					w.model = workbench.Model{}
+				}
+			}
 		case reply.request.Action == workbench.Capture:
 			w.model.SetEvidence(reply.request, reply.evidence)
 		default:
@@ -99,12 +132,16 @@ func (d *desktop) workbenchView(c *ui.Context) {
 		}
 		ui.TextInput(c, &w.root).Label("Absolute workspace path").Placeholder("Absolute workspace path").MaxLength(workbench.MaxRootBytes)
 		ui.Row(c).Gap(8).Children(func() {
-			if ui.Button(c.Key("choose-root"), "Choose root").Clicked() {
+			if (w.home == nil || w.pending == nil) && ui.Button(c.Key("choose-root"), "Choose root").Clicked() {
 				req, ok := w.model.BeginChoose(w.root)
 				w.request(d.parent, req, ok)
 			}
 			if w.model.Pending() && ui.Button(c.Key("cancel-workbench"), "Cancel request").Clicked() {
-				w.abandon()
+				if w.home != nil {
+					_ = w.home.cancel(w.home.nav.Snapshot().Generation)
+				} else {
+					w.abandon()
+				}
 				w.model.Cancel()
 			}
 		})
@@ -121,7 +158,7 @@ func (d *desktop) workbenchView(c *ui.Context) {
 			ui.Text(c, "Path edited. Choose root to switch scope.")
 			return
 		}
-		if !w.model.Pending() {
+		if !w.model.Pending() && (w.home == nil || w.pending == nil) {
 			ui.TextInput(c, &w.query).Label("Search text").Placeholder("Search text").MaxLength(workbench.MaxQueryBytes)
 			ui.Row(c).Gap(8).Children(func() {
 				if ui.Button(c.Key("browse-root"), "Browse root").Clicked() {
@@ -134,7 +171,13 @@ func (d *desktop) workbenchView(c *ui.Context) {
 				}
 				if w.reviewSource != nil && w.model.Selected.ScopeID == w.model.Scope.ID &&
 					ui.Button(c.Key("open-evidence-review"), "Review selected evidence").Clicked() {
-					w.review = &workbenchReviewPanel{source: w.reviewSource, scope: w.model.Scope,
+					if w.home != nil {
+						if _, err := w.home.nav.OpenLinkedReview(w.home.nav.Snapshot().Generation, false); err != nil {
+							w.home.notice = "Open an exact local workspace before reviewing evidence."
+							return
+						}
+					}
+					w.review = &workbenchReviewPanel{home: w.home, source: w.reviewSource, scope: w.model.Scope,
 						evidence: w.model.Selected, fixture: w.fixture != ""}
 					c.Invalidate()
 				}
@@ -188,7 +231,7 @@ func (d *desktop) renderWorkbenchRow(c *ui.Context, row workbench.Row) {
 	if row.Truncated {
 		ui.Text(c, "Snippet truncated")
 	}
-	if w.model.Pending() || !ui.Button(c, action).Clicked() {
+	if w.model.Pending() || (w.home != nil && w.pending != nil) || !ui.Button(c, action).Clicked() {
 		return
 	}
 	if row.Directory {

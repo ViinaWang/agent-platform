@@ -6,12 +6,15 @@ import (
 	"time"
 
 	"github.com/ViinaWang/agent-platform/experiments/desktop/internal/sessionview"
+	"github.com/ViinaWang/agent-platform/internal/pa/contracts"
+	"github.com/ViinaWang/agent-platform/internal/pa/home"
 	"github.com/egoist/mygo/ui"
 )
 
 const previewStep = 125 * time.Millisecond
 
 type readReply struct {
+	lease homeLease
 	ticket sessionview.Ticket
 	list sessionview.ListPage
 	turns sessionview.TurnPage
@@ -19,6 +22,7 @@ type readReply struct {
 }
 
 type sessionPanel struct {
+	home *homeRuntime
 	source sessionview.Source
 	local *localSessionPanel
 	model sessionview.Model
@@ -30,6 +34,11 @@ type sessionPanel struct {
 }
 
 func (s *sessionPanel) request(parent context.Context, t sessionview.Ticket) {
+	parent, lease, ok := beginHomeAction(s.home, parent, homeRead)
+	if !ok {
+		s.model.Fail(t)
+		return
+	}
 	if s.stop != nil {
 		s.stop()
 	}
@@ -39,7 +48,7 @@ func (s *sessionPanel) request(parent context.Context, t sessionview.Ticket) {
 	s.pending, s.stop = ch, cancel
 	source := s.source
 	go func() {
-		result := readReply{ticket: t}
+		result := readReply{ticket: t, lease: lease}
 		switch t.Kind {
 		case sessionview.List:
 			result.list, result.err = source.List(ctx, t.Cursor, sessionview.SessionLimit)
@@ -51,6 +60,15 @@ func (s *sessionPanel) request(parent context.Context, t sessionview.Ticket) {
 }
 
 func (s *sessionPanel) load(parent context.Context, id sessionview.ID, after uint64) {
+	if s.home != nil {
+		if s.home.nav.Snapshot().Active != home.Idle {
+			return
+		}
+		if s.local != nil && s.local.draftOwner != id && s.local.input != "" {
+			s.local.status = "Discard the local draft before opening another session."
+			return
+		}
+	}
 	if t, ok := s.model.BeginRead(id, after); ok {
 		if s.local != nil && s.local.draftOwner != id {
 			s.local.draftOwner, s.local.input = id, ""
@@ -64,6 +82,10 @@ func (s *sessionPanel) poll() {
 	case result := <-s.pending:
 		s.stop()
 		s.pending, s.stop = nil, nil
+		if !finishHomeAction(s.home, result.lease, false) {
+			s.model.Fail(result.ticket)
+			return
+		}
 		switch {
 		case result.err != nil:
 			s.model.Fail(result.ticket)
@@ -71,6 +93,14 @@ func (s *sessionPanel) poll() {
 			s.model.LandList(result.ticket, result.list)
 		case result.ticket.Kind == sessionview.Load:
 			s.model.LandRead(result.ticket, result.turns)
+			if s.home != nil && s.model.Loaded && s.model.Selected.ID == result.ticket.Session {
+				g := result.lease.Generation()
+				if s.local != nil && s.local.input == "" {
+					_ = s.home.nav.SetDirty(g, false)
+				}
+				_, _ = s.home.nav.SelectSession(g, home.SessionRef{ID: contracts.SessionID(s.model.Selected.ID),
+					Revision: contracts.Revision(s.model.History.Revision)}, false)
+			}
 		}
 	default:
 	}
@@ -134,10 +164,10 @@ func (d *desktop) sessionView(c *ui.Context) {
 			ui.Text(c, "Could not read this history. Reload to retry.")
 		}
 		ui.Row(c).Gap(8).Children(func() {
-			if ui.Button(c.Key("session-list"), "Refresh sessions").Clicked() {
+			if (s.home == nil || s.pending == nil) && ui.Button(c.Key("session-list"), "Refresh sessions").Clicked() {
 				s.request(d.parent, s.model.BeginList(""))
 			}
-			if s.model.SessionList.Next != "" && ui.Button(c.Key("session-more"), "Next sessions").Clicked() {
+			if (s.home == nil || s.pending == nil) && s.model.SessionList.Next != "" && ui.Button(c.Key("session-more"), "Next sessions").Clicked() {
 				s.request(d.parent, s.model.BeginList(s.model.SessionList.Next))
 			}
 		})

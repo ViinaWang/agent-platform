@@ -27,6 +27,8 @@ const (
 )
 
 type desktop struct {
+	home *homeRuntime
+	homeLookupEnv func(string) (string, bool)
 	parent   context.Context
 	run      *review.Session
 	serial   uint64

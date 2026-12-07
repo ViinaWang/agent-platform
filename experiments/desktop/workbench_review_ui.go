@@ -70,12 +70,14 @@ type workbenchReviewRequest struct {
 }
 
 type workbenchReviewReply struct {
+	lease homeLease
 	link workbenchReviewLink
 	reply filereview.Reply
 	err error
 }
 
 type workbenchReviewPanel struct {
+	home *homeRuntime
 	source workbenchReviewSource
 	scope workbench.Scope
 	evidence workbench.Evidence
@@ -95,10 +97,22 @@ type workbenchReviewPanel struct {
 }
 
 func (p *workbenchReviewPanel) start(parent context.Context, action workbenchReviewAction, do func(context.Context) workbenchReviewReply) {
+	access := homeRead
+	if action != wbrAttach {
+		access = homeWrite
+	}
+	parent, lease, ok := beginHomeAction(p.home, parent, access)
+	if !ok {
+		return
+	}
 	ctx, stop := context.WithCancel(parent)
 	out := make(chan workbenchReviewReply, 1)
 	p.pending, p.stop, p.action = out, stop, action
-	go func() { out <- do(ctx) }()
+	go func() {
+		r := do(ctx)
+		r.lease = lease
+		out <- r
+	}()
 }
 
 func (p *workbenchReviewPanel) attach(ctx context.Context) {
@@ -170,8 +184,14 @@ func (p *workbenchReviewPanel) change(ctx context.Context, action workbenchRevie
 func (p *workbenchReviewPanel) poll() {
 	select {
 	case v := <-p.pending:
+		land := finishHomeAction(p.home, v.lease, v.reply.State == journal.Uncertain ||
+			errors.Is(v.err, filework.ErrUncertain) || isAmbiguousApply(p.action == wbrApply, v.err))
 		p.stop()
 		p.pending, p.stop = nil, nil
+		if !land {
+			p.deny("Review action cancelled. No further action is available.")
+			return
+		}
 		p.resolve(v)
 	default:
 	}
@@ -256,7 +276,7 @@ func (d *desktop) workbenchReviewView(c *ui.Context, p *workbenchReviewPanel) {
 		switch {
 		case p.pending != nil:
 			ui.Text(c, "Waiting for review result")
-			if p.action != wbrApply && ui.Button(c, "Cancel review request").Clicked() {
+			if p.home == nil && p.action != wbrApply && ui.Button(c, "Cancel review request").Clicked() {
 				p.stop()
 			}
 		case p.terminal:
@@ -288,7 +308,7 @@ func (d *desktop) workbenchReviewView(c *ui.Context, p *workbenchReviewPanel) {
 				}
 			})
 		}
-		if p.pending == nil && ui.Button(c, "Back to workbench").Clicked() {
+		if p.home == nil && p.pending == nil && ui.Button(c, "Back to workbench").Clicked() {
 			if p.status == wbrApplied && p.frozen.target.Path == p.evidence.Path {
 				d.workbench.model.ClearEvidence()
 			}
