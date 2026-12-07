@@ -68,6 +68,35 @@ saved/transient separation. Linux Xvfb separately clicks through the native
 fixture using English labels. This does not test fonts, native Chinese IME,
 real database persistence or Windows/macOS GUI interaction.
 
+## Read-only workbench prototype
+
+The `--workbench` switch opens the separate browse/search view.
+This branch injects a deterministic source, not a workspace reader.
+The screen shows the synthetic absolute path it accepts. Choosing it never
+opens your filesystem. Production wiring should implement the same
+`internal/workbench.Source` boundary with the local host.
+
+1. Type the displayed root and click **Choose root**. Draft edits do not
+   change the active root. **Browse root** and **Open folder** show a bounded
+   directory view. **Search root** matches text in the selected scope.
+2. Results show a relative path, a 1-based line for search hits, and separate
+   truncation markers for the list and abbreviated snippets. **Cancel
+   request** drops late results; selecting a different root resets the view.
+3. **Select evidence** explicitly requests the exact displayed line and
+   validates its root, relative path, range and source SHA-256. A browsed
+   file can select its first line. The result is inert text in this window,
+   not an attachment, permission, approval or model input. A truncated
+   search snippet is not substituted for the captured excerpt.
+
+Pages are capped at eight rows, snippets at 160 Unicode code points, and
+complete local excerpts at 8 KiB. Path and event-generation checks reject
+late or wrong-scope results. Linux Xvfb uses synthetic text to exercise
+root selection, browsing, searching, truncation, evidence choice and
+cancellation. The test term `loading-fixture` waits until canceled, so
+that case doesn't depend on runner speed. Windows/macOS run headless
+view tests and build the binary, not the native GUI. Existing default,
+session and file-review modes are unchanged.
+
 ## Verification and limits
 
 - Windows, Linux and macOS: unsigned build, host-bridge tests, in-memory

@@ -164,14 +164,29 @@ func (r Request) validate(s Selection) error {
 	return ErrRequest
 }
 
-func Execute(ctx context.Context, s Selection, r Request) (reply Reply, err error) {
+func Execute(ctx context.Context, s Selection, r Request) (Reply, error) {
+	return executeSelection(ctx, s, r, filework.Open)
+}
+
+// ExecuteChecked keeps the same explicit preview/approve/apply semantics,
+// while requiring the trusted caller to verify the opened workspace identity.
+func ExecuteChecked(ctx context.Context, s Selection, r Request, check func(fs.FileInfo) error) (Reply, error) {
+	if check == nil {
+		return Reply{}, ErrRequest
+	}
+	return executeSelection(ctx, s, r, func(c filework.Config) (*filework.Host, error) {
+		return filework.OpenChecked(c, check)
+	})
+}
+
+func executeSelection(ctx context.Context, s Selection, r Request, open func(filework.Config) (*filework.Host, error)) (reply Reply, err error) {
 	if err := r.validate(s); err != nil {
 		return Reply{}, err
 	}
 	if err := ctx.Err(); err != nil {
 		return Reply{}, err
 	}
-	h, err := filework.Open(filework.Config{Root: s.Root, State: s.State, Target: s.Target, Backend: filework.Backend(s.Backend), Create: s.Create})
+	h, err := open(filework.Config{Root: s.Root, State: s.State, Target: s.Target, Backend: filework.Backend(s.Backend), Create: s.Create})
 	if err != nil {
 		return Reply{}, err
 	}

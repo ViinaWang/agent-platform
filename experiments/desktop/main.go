@@ -11,6 +11,7 @@ import (
 	"github.com/ViinaWang/agent-platform/experiments/desktop/internal/demo"
 	"github.com/ViinaWang/agent-platform/experiments/desktop/internal/review"
 	"github.com/ViinaWang/agent-platform/experiments/desktop/internal/sessionview"
+	"github.com/ViinaWang/agent-platform/experiments/desktop/internal/workbench"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -35,6 +36,7 @@ type desktop struct {
 	local    *localReview
 	selected *filePanel
 	history  *sessionPanel
+	workbench *workbenchPanel
 }
 
 func (d *desktop) start() {
@@ -92,6 +94,10 @@ func (d *desktop) cancel() {
 func literal(s string) string { return strconv.QuoteToGraphic(s) }
 
 func (d *desktop) view(c *ui.Context) {
+	if d.workbench != nil {
+		d.workbenchView(c)
+		return
+	}
 	if d.history != nil {
 		d.sessionView(c)
 		return
@@ -166,6 +172,17 @@ func main() {
 	} else if len(os.Args) == 2 && os.Args[1] == "--local-sessions" {
 		d.history = &sessionPanel{local: &localSessionPanel{}}
 		title = "Personal Agent - Local sessions"
+	} else if len(os.Args) == 2 && os.Args[1] == "--workbench" {
+		d.workbench = &workbenchPanel{source: workbench.Fixture{}, fixture: workbench.FixtureRoot()}
+		title = "Personal Agent - Workbench"
+	} else if len(os.Args) == 2 && os.Args[1] == "--local-workbench" {
+		source := &localWorkbenchSource{}
+		d.workbench = &workbenchPanel{source: source}
+		title = "Personal Agent - Local workspace"
+		defer func() {
+			stop()
+			source.Close()
+		}()
 	}
 	defer d.cancel()
 	mygo.App.WhenReady(func() {
@@ -175,6 +192,9 @@ func main() {
 		}
 		if d.selected != nil || d.history != nil {
 			options.Height = 700
+		}
+		if d.workbench != nil {
+			options.Width, options.Height = 780, 720
 		}
 		window := mygo.NewWindow(options)
 		window.OnClosed(func() { d.cancel(); stop() })

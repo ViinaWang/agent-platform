@@ -82,6 +82,20 @@ func key(fields ...string) string {
 }
 
 func Open(c Config) (*Host, error) {
+	return open(c, nil)
+}
+
+// OpenChecked is reserved for a trusted host coordinating a local read pin
+// with this existing review boundary. It verifies the actually opened root
+// and calls check before inspecting or initializing the external state.
+func OpenChecked(c Config, check func(fs.FileInfo) error) (*Host, error) {
+	if check == nil {
+		return nil, policy.ErrScope
+	}
+	return open(c, check)
+}
+
+func open(c Config, check func(fs.FileInfo) error) (*Host, error) {
 	if !validTarget(c.Target) || (c.Backend != Files && c.Backend != SQLite) {
 		return nil, policy.ErrScope
 	}
@@ -89,16 +103,36 @@ func Open(c Config) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
+	var root *os.Root
+	if check != nil {
+		root, err = os.OpenRoot(rootPath)
+		if err != nil {
+			return nil, err
+		}
+		info, err := root.Stat(".")
+		if err == nil {
+			err = check(info)
+		}
+		if err != nil {
+			root.Close()
+			return nil, err
+		}
+	}
 	statePath, err := canonical(c.State)
+	if err == nil && (contains(rootPath, statePath) || contains(statePath, rootPath)) {
+		err = policy.ErrScope
+	}
 	if err != nil {
+		if root != nil {
+			root.Close()
+		}
 		return nil, err
 	}
-	if contains(rootPath, statePath) || contains(statePath, rootPath) {
-		return nil, policy.ErrScope
-	}
-	root, err := os.OpenRoot(rootPath)
-	if err != nil {
-		return nil, err
+	if root == nil {
+		root, err = os.OpenRoot(rootPath)
+		if err != nil {
+			return nil, err
+		}
 	}
 	state, err := os.OpenRoot(statePath)
 	if err != nil {

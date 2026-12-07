@@ -96,6 +96,19 @@ func Open(ctx context.Context, absolute string) (*Host, error) {
 
 func (h *Host) Close() error { return h.root.Close() }
 
+// CheckRoot accepts only the filesystem identity of the opened directory
+// behind this read pin. It does not expose a path or any root capability.
+func (h *Host) CheckRoot(candidate fs.FileInfo) error {
+	if h == nil || h.root == nil || candidate == nil || !candidate.IsDir() {
+		return ErrScope
+	}
+	actual, err := h.root.Stat(".")
+	if err != nil || !os.SameFile(actual, candidate) {
+		return ErrScope
+	}
+	return nil
+}
+
 type operation struct {
 	ctx context.Context
 	volume uint64
