@@ -34,7 +34,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: '47835345444'
+          run-id: '47837626779'
           name: pa-desktop-windows-amd64-package
           path: ${{ runner.temp }}/pa-windows-home-probe/download
       - name: Extract and independently verify candidate archive provenance
@@ -48,7 +48,7 @@ jobs:
           Expand-Archive -LiteralPath (Join-Path $root 'download/pa-desktop-windows-amd64.zip') -DestinationPath (Join-Path $root 'unpacked')
           # This probe workflow is not the package producer; the archive
           # must be stamped with the exact Windows artifact build SHA.
-          $env:GITHUB_SHA = '77a3a22b4ee5515397f03352cad739ecd00aee71'
+          $env:GITHUB_SHA = '8268b9ecdfb65c8096f30afb08f0f1af91e9cec8'
           python './packaging/package.py' verify --package (Join-Path $root 'unpacked/pa-desktop-windows-amd64') --out (Join-Path $root 'download')
           if ($LASTEXITCODE -ne 0) { throw 'Downloaded package integrity/provenance check failed.' }
       - name: Exercise actual extracted Windows Home controls
