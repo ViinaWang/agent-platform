@@ -94,7 +94,7 @@ def main(cli):
     with tempfile.TemporaryDirectory(prefix="pa-local-provider-x11-") as temp:
         folder = Path(temp)
         state = folder / "private session state"
-        state.mkdir()
+        state.mkdir(mode=0o700)
         empty = folder / "empty-ca-directory"
         empty.mkdir()
         certs(folder)
