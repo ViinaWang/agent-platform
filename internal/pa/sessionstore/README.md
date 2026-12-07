@@ -1,0 +1,14 @@
+# Private committed conversations
+
+This package is a local library only. It attaches to no model, tool, runtime, installed executable, or existing history. The existing metadata ledger and file review receipts remain separate. The only optional association on a turn is an opaque review receipt reference; it carries no file path, review data, or authority.
+
+The host selects an absolute private local state directory owned by the local user. Explicit initialization creates `pa-conversations.sqlite3` with private file permissions. Reopening requires the exact supported schema and never creates, imports, migrates, or deletes a database. Shared/network directories are not supported. On Unix the store rejects group/other permissions on the directory and state files; on Windows the host must provide private ACLs. This store is plain SQLite, not encryption, tamper evidence or multi-user access control. Back up and secure it appropriately.
+
+The host requests consent for persistence and passes only the final, intentionally saved human and assistant text. Do not supply secrets, environment variables, raw model or tool payloads, or credentials. No field accepts that execution metadata and there is no automatic import or bulk export. The store does not guess whether otherwise valid conversation text contains sensitive information. Text is retained exactly (including newlines), has no NULs, and is capped at 32 KiB per message. Both sides must be nonblank valid UTF-8. Render any saved text inertly in a client.
+
+- `Create` supplies a DB-owned opaque session ID, starting at revision zero. `Append` stores the user/assistant pair in the same transaction as a single revision advance. It uses the exact expected revision, and a session is capped at 4096 turns.
+- Pick a host-generated `OperationID` using `NewOperationID` before the first persistence attempt. Within one session, an exact retry with the same ID and same text/reference returns the original turn; changed data using that ID fails. Use `LookupOperation` to inspect the saved outcome without doing any model or tool work.
+- An unconfirmed commit is not grounds to repeat an external action. Even when a prior turn is absent, its model/tool work could have occurred. The store queues no pending operations, performs no recovery actions, and never guesses an outcome.
+- `Status` and `List` expose only session IDs and revisions; `Read` returns explicitly scoped turn content by increasing revision. Continue from the opaque session or revision cursor returned for that query. Limit: 32 records per call, separate snapshot per page. This is not a general retention, migration or distribution system.
+
+CI fixtures use only synthetic text and fake opaque references. The tests exercise process-style close/reopen, rollback and competing connections; they are not a claim of power-loss recovery across model, tool, database and filesystem boundaries.
