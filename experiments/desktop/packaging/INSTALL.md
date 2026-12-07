@@ -35,12 +35,20 @@ The opt-in named-session provider mode is separate from startup. It first
 reviews the exact route, prompt and selected saved history. Confirming a send
 does not save the completed answer; committing the turn is separate.
 
-The package CI downloads its uploaded archive before verifying both binaries.
-It exercises the extracted CLI with disposable private SQLite. On Linux it
-also uses the extracted app and CLI for real Home/session/review controls and a
-disposable trusted loopback TLS fixture. Windows/macOS check app startup,
-not native interactions. This does not validate customer deployment,
-signing, updates, other CPU targets or a real provider account.
+The package CI downloads the archive from its own build jobs and verifies
+its digest, payload, source commit, run provenance and both executables
+before exercising the extracted app and CLI. On the native-session-gates
+branch, Windows UI Automation and macOS Accessibility must both prove
+explicit private setup, an unsaved draft at revision zero, an exact
+mock-only commit, and a fresh-process reopen. macOS also checks Keep editing
+and Discard through native controls. A missing interactive desktop or native
+authorization is not passing evidence; the test never changes permissions
+or signing. Linux keeps its full Home and linked-review flow and a private
+loopback TLS fixture, not a real provider account.
+
+These checks cover the hosted runner fixtures only: they do not validate
+customer deployment, signing, updates, keyboard/IME quality or every
+native feature/CPU target.
 
 This is not an architecture compatibility matrix. See [the source project](
 https://github.com/ViinaWang/agent-platform) for the CLI, current scope and
