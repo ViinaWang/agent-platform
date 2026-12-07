@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"strconv"
 	"time"
 
@@ -31,6 +32,7 @@ type desktop struct {
 	tail     demo.Tail
 	draft    string // Local scratch input; never sent or persisted.
 	local    *localReview
+	selected *filePanel
 }
 
 func (d *desktop) start() {
@@ -88,6 +90,10 @@ func (d *desktop) cancel() {
 func literal(s string) string { return strconv.QuoteToGraphic(s) }
 
 func (d *desktop) view(c *ui.Context) {
+	if d.selected != nil {
+		d.selectedView(c)
+		return
+	}
 	if d.local != nil {
 		d.localView(c)
 		return
@@ -144,10 +150,15 @@ func main() {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	d := &desktop{parent: ctx}
+	title := "Personal Agent - Desktop fixture"
+	if len(os.Args) == 2 && os.Args[1] == "--selected-file-review" {
+		d.selected = &filePanel{}
+		title = "Personal Agent - Selected file review"
+	}
 	defer d.cancel()
 	mygo.App.WhenReady(func() {
 		window := mygo.NewWindow(mygo.WindowOptions{
-			Title: "Personal Agent - Desktop fixture", Width: 640, Height: 480,
+			Title: title, Width: 640, Height: 480,
 			Content: ui.View(d.view),
 		})
 		window.OnClosed(func() { d.cancel(); stop() })

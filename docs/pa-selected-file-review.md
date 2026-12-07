@@ -1,0 +1,9 @@
+# Local selected-file review
+
+This experimental workflow is separate from the disposable README demo. The host explicitly selects an **existing** regular UTF-8 file via a slash-form path within an absolute local workspace and a dedicated absolute state directory outside it. It cannot open model infrastructure, run commands, create arbitrary workspace files, or select targets itself. Symlinks/reparse points, out-of-scope names, invalid text, and oversized files fail closed.
+
+The new CLI subcommand is `pa review-file`. `-action=preview` needs an explicit run ID and exact local replacement on stdin (with `-draft-stdin`). Use `-init-state` only with preview and an existing empty private state directory. Neither preview nor approval writes the selected file. Review the exact before and after values, then use the returned `-review-token` and the same replacement for a separate approve/reject and apply. The token compares the reviewed scope and both text versions; it cannot create an approval. Always reuse the same workspace, relative target, state directory, and explicitly selected `files` or `sqlite` backend. `-action=status` takes the run ID without a replacement and never authorizes an edit or automatically retries one.
+
+The native desktop has a separate opt-in startup mode, `--selected-file-review`, and uses the same typed local host boundary without invoking a shell. Its complete-preview size limit is intentionally smaller than the CLI's. The view escapes controls and never shows a clipped preview as approvable. Approval and Apply are separate buttons; status-only views and uncertain outcomes cannot re-enable Apply.
+
+CI uses disposable fixtures only. This is not a general editor, filesystem sandbox, unattended coding tool or invitation to use personal files before readiness reviews.
