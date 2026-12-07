@@ -92,3 +92,8 @@ Budget-enabled kernels write v2 with the configuration; replay reconstructs
 spent steps and outstanding reserves. Unknown versions are rejected. To exercise
 a different CLI continuation, save the checkpoint with `-fail-leaf`; resume
 reports failures only when there are any.
+
+Saving the CLI example with `-budgeted` uses its exact synthetic step and
+agent-slot budget and saves a v2 snapshot. A normal resume drains its work;
+`resume -cancel` instead cancels its remaining tasks before another dispatch.
+Both print budget usage for v2 checkpoints and leave the saved file unchanged.

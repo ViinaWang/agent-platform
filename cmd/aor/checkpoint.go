@@ -14,13 +14,14 @@ import (
 )
 
 type checkpointReport struct {
-	Tick     int64 `json:"tick"`
+	Tick     int64               `json:"tick"`
 	Tasks    int   `json:"tasks"`
 	Active   int   `json:"active"`
 	Events   int   `json:"events"`
 	Done     int   `json:"done"`
 	Canceled int   `json:"canceled"`
 	Failed   int   `json:"failed,omitempty"`
+	Budget   *kernel.BudgetUsage `json:"budget,omitempty"`
 }
 
 func checkpointCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -33,10 +34,13 @@ func checkpointCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 	fs.SetOutput(stderr)
 	path := fs.String("file", "", "checkpoint path (save never replaces an existing path)")
 	after := 2
-	var fail bool
+	var fail, budgeted, cancel bool
 	if mode == "save" {
 		fs.BoolVar(&fail, "fail-leaf", false, "inject a deterministic failure before the join")
 		fs.IntVar(&after, "after", 2, "dispatches before saving (0 to 4)")
+		fs.BoolVar(&budgeted, "budgeted", false, "apply the example's exact synthetic step and slot limits")
+	} else {
+		fs.BoolVar(&cancel, "cancel", false, "cancel restored tasks instead of dispatching them")
 	}
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -52,11 +56,15 @@ func checkpointCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 	var err error
 	switch mode {
 	case "save":
-		k, err = saveExample(ctx, *path, after, fail)
+		k, err = saveExample(ctx, *path, after, fail, budgeted)
 	case "resume":
 		k, err = loadCheckpoint(*path)
 		if err == nil {
-			err = k.Run(ctx)
+			if cancel {
+				k.CancelAll()
+			} else {
+				err = k.Run(ctx)
+			}
 		}
 	}
 	if err != nil {
@@ -77,6 +85,9 @@ func checkpointCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 			r.Failed++
 		}
 	}
+	if usage, enabled := k.Budget(); enabled {
+		r.Budget = &usage
+	}
 	if err := json.NewEncoder(stdout).Encode(r); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -84,8 +95,14 @@ func checkpointCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 	return 0
 }
 
-func saveExample(ctx context.Context, path string, after int, fail bool) (*kernel.Kernel, error) {
-	k, err := kernel.New(2)
+func saveExample(ctx context.Context, path string, after int, fail, budgeted bool) (*kernel.Kernel, error) {
+	var k *kernel.Kernel
+	var err error
+	if budgeted {
+		k, err = kernel.NewWithBudget(2, kernel.BudgetLimits{Steps: 4, AgentSlots: 2})
+	} else {
+		k, err = kernel.New(2)
+	}
 	if err != nil {
 		return nil, err
 	}
