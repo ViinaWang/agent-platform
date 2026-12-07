@@ -32,6 +32,8 @@ func command(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return checkpointCommand(ctx, args[1:], stdout, stderr)
 		case "load-report":
 			return loadReportCommand(ctx, args[1:], stdout, stderr)
+		case "lease-demo":
+			return leaseDemoCommand(ctx, args[1:], stdout, stderr)
 		}
 	}
 	flags := flag.NewFlagSet("aor", flag.ContinueOnError)
