@@ -175,6 +175,10 @@ func main() {
 	} else if len(os.Args) == 2 && os.Args[1] == "--workbench" {
 		d.workbench = &workbenchPanel{source: workbench.Fixture{}, fixture: workbench.FixtureRoot()}
 		title = "Personal Agent - Workbench"
+	} else if len(os.Args) == 2 && isWorkbenchReviewFixture(os.Args[1]) {
+		d.workbench = &workbenchPanel{source: workbench.Fixture{}, fixture: workbench.FixtureRoot(),
+			reviewSource: &fixtureWorkbenchReview{scenario: os.Args[1]}}
+		title = "Personal Agent - Workbench review fixture"
 	} else if len(os.Args) == 2 && os.Args[1] == "--local-workbench" {
 		source := &localWorkbenchSource{}
 		d.workbench = &workbenchPanel{source: source}

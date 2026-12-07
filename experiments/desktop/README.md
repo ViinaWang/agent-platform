@@ -97,6 +97,31 @@ that case doesn't depend on runner speed. Windows/macOS run headless
 view tests and build the binary, not the native GUI. Existing default,
 session and file-review modes are unchanged.
 
+## Linked-review fixture
+
+`--workbench-review-fixture` exercises the desktop flow without any actual
+workspace write or persisted review. It uses the same mock selected-root
+workbench: enter the displayed root, browse or search, and select a line.
+**Review selected evidence** then opens a separate panel. It does not attach
+the selection automatically. **Attach selected evidence** links the exact
+current selection inside this process, then you can type the target path,
+private state path and human draft. The fixture accepts the synthetic target
+`docs/review-target.md`. An actual host must independently validate paths
+and use a private state folder outside the workspace.
+
+**Preview exact workbench change** shows inert before/after text.
+**Approve workbench draft** never changes the target. A separate **Apply exact
+workbench draft** uses only the frozen reference and draft; the button is
+not exposed after refusal, stale evidence/target, or an uncertain result.
+The excerpt is not sent or saved. The fixture simulates the host's state in
+memory, including deterministic stale-target and stale-evidence variants.
+Existing file, session, and read-only workbench modes are unchanged.
+
+Headless tests verify approval leaves the simulated target unchanged,
+one-shot Apply, exact attachments and stale denial. Linux additionally
+uses AT-SPI to drive the native fixture controls. This branch does not
+claim filesystem review integration or native Windows/macOS interaction.
+
 ## Verification and limits
 
 - Windows, Linux and macOS: unsigned build, host-bridge tests, in-memory
