@@ -136,7 +136,7 @@ func (h *Host) openState(path string, backend Backend, create bool) error {
 			return err
 		}
 	} else {
-		got, _, err := textFile(h.state, scopeFile)
+		got, _, err := textFile(h.state, scopeFile, false)
 		if err != nil {
 			return err
 		}

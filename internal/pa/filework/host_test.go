@@ -302,3 +302,45 @@ func TestExistingApplyLockIsNeverClearedByNextHost(t *testing.T) {
 	wantState(t, h, "run", journal.Approved)
 	wantBytes(t, c, p.Before())
 }
+
+func TestProtectedMetadataIdentity(t *testing.T) {
+	t.Run("metadata-directory-and-ordinary-file", func(t *testing.T) {
+		c := config(t, Files)
+		h := openHost(t, c)
+		if err := os.Mkdir(filepath.Join(c.Root, ".git"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		fi, err := h.root.Lstat(".git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := rejectProtectedIdentity(h.root, fi); !errors.Is(err, policy.ErrScope) {
+			t.Fatalf("protected directory identity not rejected: %v", err)
+		}
+		if p := propose(t, h, "ordinary", "draft"); p.Before() != "ready\r\n" {
+			t.Fatal("ordinary nested file should remain reviewable")
+		}
+	})
+	t.Run("metadata-file-identity", func(t *testing.T) {
+		c := config(t, Files)
+		protected := filepath.Join(c.Root, "notes", ".git")
+		if err := os.WriteFile(protected, []byte("synthetic metadata marker"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		// A second name for the same synthetic file tests identity on
+		// filesystems supporting hard links; no platform alias is required.
+		c.Target = "notes/selected.txt"
+		if err := os.Link(protected, filepath.Join(c.Root, filepath.FromSlash(c.Target))); err != nil {
+			t.Skipf("test filesystem does not support this link fixture: %v", err)
+		}
+		if h, err := Open(c); !errors.Is(err, policy.ErrScope) {
+			if h != nil {
+				h.Close()
+			}
+			t.Fatalf("protected file identity not rejected: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(c.State, scopeFile)); !os.IsNotExist(err) {
+			t.Fatal("invalid selection initialized state")
+		}
+	})
+}
