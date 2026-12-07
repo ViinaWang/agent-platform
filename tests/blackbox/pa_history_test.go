@@ -71,13 +71,14 @@ func TestPAHistoryRedactedPagingAcrossProcesses(t *testing.T) {
 		Kind     string `json:"kind"`
 	}
 	type page struct {
+		Run    historyRun `json:"run"`
 		Events []event `json:"events"`
 		Next   uint64 `json:"next_cursor"`
 		More   bool `json:"more"`
 	}
 	before := lines[page](t, call(0, "read", "-session=7", "-run=1", "-limit=2"))
 	if len(before) != 1 || len(before[0].Events) != 2 || before[0].Events[0] != (event{1, "run.started"}) ||
-		before[0].Events[1] != (event{2, "run.delta"}) || before[0].Next != 2 || !before[0].More {
+		before[0].Events[1] != (event{2, "run.delta"}) || before[0].Next != 2 || !before[0].More || before[0].Run != (historyRun{7, 1, "completed", 5}) {
 		t.Fatalf("events first: %+v", before)
 	}
 	after := lines[page](t, call(0, "read", "-session=7", "-run=1", "-after=2", "-limit=3"))
