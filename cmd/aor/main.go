@@ -24,6 +24,9 @@ func main() {
 }
 
 func command(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "runtime" {
+		return runtimeCommand(ctx, args[1:], stdout, stderr)
+	}
 	flags := flag.NewFlagSet("aor", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	tasks := flags.Int("tasks", 2, "number of simulated tasks")

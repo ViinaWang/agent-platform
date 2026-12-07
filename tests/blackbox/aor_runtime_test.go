@@ -1,0 +1,35 @@
+package blackbox
+
+import "testing"
+
+type runtimeReport struct {
+	Workload string `json:"workload"`
+	Roots int `json:"roots"`
+	Tasks int `json:"tasks"`
+	Steps int `json:"steps"`
+	Ticks int `json:"ticks"`
+	Done int `json:"done"`
+	Failed int `json:"failed"`
+	Canceled int `json:"canceled"`
+	FaultRoot int `json:"fault_root,omitempty"`
+}
+
+func TestAORRuntimeScenarios(t *testing.T) {
+	for _,tc:=range []struct {
+		args []string
+		exit int
+		want runtimeReport
+	}{
+		{[]string{"-workload=sleep","-tasks=2"},0,runtimeReport{"sleep",2,2,4,3,2,0,0,0}},
+		{[]string{"-workload=join","-tasks=2"},0,runtimeReport{"join",2,4,8,3,4,0,0,0}},
+		{[]string{"-workload=fault","-tasks=2","-seed=1"},0,runtimeReport{"fault",2,4,8,3,2,2,0,2}},
+		{[]string{"-workload=join","-tasks=2","-cancel-after=2"},130,runtimeReport{"join",2,4,2,0,0,0,4,0}},
+		{[]string{"-workload=join","-tasks=1","-capacity=1"},0,runtimeReport{"join",1,1,1,0,0,1,0,0}},
+	} {
+		check(t,execute(t,"aor",append([]string{"runtime"},tc.args...)...),tc.exit,[]runtimeReport{tc.want})
+	}
+	for _,args:=range [][]string{{"-capacity=1","-tasks=2"},{"-workload=unknown"},{"-cancel-after=-2"},{"extra"}} {
+		got:=execute(t,"aor",append([]string{"runtime"},args...)...)
+		if got.code!=2 || len(got.stdout)!=0 || len(got.stderr)==0 { t.Fatal(args,got) }
+	}
+}
