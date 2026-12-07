@@ -11,6 +11,7 @@ import (
 	"github.com/ViinaWang/agent-platform/experiments/desktop/internal/demo"
 	"github.com/ViinaWang/agent-platform/experiments/desktop/internal/review"
 	"github.com/ViinaWang/agent-platform/experiments/desktop/internal/sessionview"
+	"github.com/ViinaWang/agent-platform/experiments/desktop/internal/sendreview"
 	"github.com/ViinaWang/agent-platform/experiments/desktop/internal/workbench"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -36,6 +37,7 @@ type desktop struct {
 	local    *localReview
 	selected *filePanel
 	history  *sessionPanel
+	sessionSend *sessionSendPanel
 	workbench *workbenchPanel
 }
 
@@ -94,6 +96,10 @@ func (d *desktop) cancel() {
 func literal(s string) string { return strconv.QuoteToGraphic(s) }
 
 func (d *desktop) view(c *ui.Context) {
+	if d.sessionSend != nil {
+		d.sessionSendView(c)
+		return
+	}
 	if d.workbench != nil {
 		d.workbenchView(c)
 		return
@@ -169,6 +175,9 @@ func main() {
 	} else if len(os.Args) == 2 && os.Args[1] == "--sessions" {
 		d.history = &sessionPanel{source: sessionview.Fixture{}}
 		title = "Personal Agent - Sessions"
+	} else if len(os.Args) == 2 && isSessionSendFixture(os.Args[1]) {
+		d.sessionSend = &sessionSendPanel{source: sendreview.NewFixture(sessionSendScenario(os.Args[1])), route: sendreview.FixtureRoute()}
+		title = "Personal Agent - Session send fixture"
 	} else if len(os.Args) == 2 && os.Args[1] == "--local-sessions" {
 		d.history = &sessionPanel{local: &localSessionPanel{}}
 		title = "Personal Agent - Local sessions"
@@ -197,7 +206,7 @@ func main() {
 		if d.selected != nil || d.history != nil {
 			options.Height = 700
 		}
-		if d.workbench != nil {
+		if d.workbench != nil || d.sessionSend != nil {
 			options.Width, options.Height = 780, 720
 		}
 		window := mygo.NewWindow(options)
