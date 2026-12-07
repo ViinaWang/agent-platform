@@ -51,7 +51,7 @@ jobs:
           # index stamp from the Windows runner's default Git config.
           git config --local core.autocrlf false
           git config --local core.eol lf
-          git checkout-index --all --force
+          git -C "$GITHUB_WORKSPACE" checkout-index --all --force --index
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27.3'
