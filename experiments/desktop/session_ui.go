@@ -52,6 +52,9 @@ func (s *sessionPanel) request(parent context.Context, t sessionview.Ticket) {
 
 func (s *sessionPanel) load(parent context.Context, id sessionview.ID, after uint64) {
 	if t, ok := s.model.BeginRead(id, after); ok {
+		if s.local != nil && s.local.draftOwner != id {
+			s.local.draftOwner, s.local.input = id, ""
+		}
 		s.request(parent, t)
 	}
 }

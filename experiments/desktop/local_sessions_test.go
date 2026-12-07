@@ -81,3 +81,22 @@ func TestLocalSessionPanelCommitsOnlyExplicitMock(t *testing.T) {
 		t.Fatalf("reopen did not show exact committed history: %+v", fresh.model.History)
 	}
 }
+
+func TestLocalDraftNeverFollowsSessionSelection(t *testing.T) {
+	s := &sessionPanel{source: sessionview.Fixture{}, local: &localSessionPanel{}}
+	s.request(t.Context(), s.model.BeginList(""))
+	waitSessionRead(t, s)
+	s.load(t.Context(), "research", 0)
+	waitSessionRead(t, s)
+	s.local.input = "Unsent text for the first session only"
+	s.load(t.Context(), "research", 0)
+	waitSessionRead(t, s)
+	if s.local.draftOwner != "research" || s.local.input == "" {
+		t.Fatal("same-session reopen lost the draft")
+	}
+	s.load(t.Context(), "builds", 0)
+	waitSessionRead(t, s)
+	if s.local.draftOwner != "builds" || s.local.input != "" {
+		t.Fatal("draft followed the selection into another session")
+	}
+}

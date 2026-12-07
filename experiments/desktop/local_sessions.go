@@ -61,6 +61,7 @@ type localSessionResult struct {
 type localSessionPanel struct {
 	dir, input, status string
 	source     *storedSource
+	draftOwner sessionview.ID
 	pending    <-chan localSessionResult
 	unconfirmed bool
 }
@@ -102,7 +103,7 @@ func (s *sessionPanel) createLocal(ctx context.Context) {
 func (s *sessionPanel) commitLocalMock(ctx context.Context) {
 	source := s.local.source
 	if source == nil || s.local.unconfirmed || s.model.Pending() || !s.model.Loaded ||
-		strings.TrimSpace(s.local.input) == "" {
+		s.local.draftOwner != s.model.Selected.ID || strings.TrimSpace(s.local.input) == "" {
 		return
 	}
 	id, user := s.model.Selected.ID, s.local.input
