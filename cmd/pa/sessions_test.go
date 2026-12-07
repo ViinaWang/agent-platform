@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"bytes"
 	"encoding/json"
 	"io"
@@ -12,7 +14,10 @@ import (
 )
 
 func TestSessionsCommandRequiresExplicitMockAndReadsCommittedHistory(t *testing.T) {
-	state := t.TempDir()
+	state := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(state, 0700); err != nil {
+		t.Fatal(err)
+	}
 	call := func(want int, input io.Reader, flags ...string) []byte {
 		t.Helper()
 		var stdout, stderr bytes.Buffer

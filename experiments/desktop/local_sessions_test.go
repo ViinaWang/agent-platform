@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -37,7 +39,10 @@ func waitSessionRead(t *testing.T, s *sessionPanel) {
 }
 
 func TestLocalSessionPanelCommitsOnlyExplicitMock(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	s := &sessionPanel{local: &localSessionPanel{dir: dir}}
 	s.connectLocal(t.Context(), true)
 	waitLocalAction(t, s)

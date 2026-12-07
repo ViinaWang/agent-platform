@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ViinaWang/agent-platform/internal/pa/contracts"
@@ -11,7 +12,10 @@ import (
 )
 
 func TestExplicitMockCommitSurvivesReopenWithoutDuplication(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	c, err := Select(dir)
 	if err != nil {
 		t.Fatal(err)
