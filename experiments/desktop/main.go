@@ -10,6 +10,7 @@ import (
 
 	"github.com/ViinaWang/agent-platform/experiments/desktop/internal/demo"
 	"github.com/ViinaWang/agent-platform/experiments/desktop/internal/review"
+	"github.com/ViinaWang/agent-platform/experiments/desktop/internal/sessionview"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -33,6 +34,7 @@ type desktop struct {
 	draft    string // Local scratch input; never sent or persisted.
 	local    *localReview
 	selected *filePanel
+	history  *sessionPanel
 }
 
 func (d *desktop) start() {
@@ -90,6 +92,10 @@ func (d *desktop) cancel() {
 func literal(s string) string { return strconv.QuoteToGraphic(s) }
 
 func (d *desktop) view(c *ui.Context) {
+	if d.history != nil {
+		d.sessionView(c)
+		return
+	}
 	if d.selected != nil {
 		d.selectedView(c)
 		return
@@ -154,6 +160,9 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--selected-file-review" {
 		d.selected = &filePanel{}
 		title = "Personal Agent - Selected file review"
+	} else if len(os.Args) == 2 && os.Args[1] == "--sessions" {
+		d.history = &sessionPanel{source: sessionview.Fixture{}}
+		title = "Personal Agent - Sessions"
 	}
 	defer d.cancel()
 	mygo.App.WhenReady(func() {
@@ -161,7 +170,7 @@ func main() {
 			Title: title, Width: 640, Height: 480,
 			Content: ui.View(d.view),
 		}
-		if d.selected != nil {
+		if d.selected != nil || d.history != nil {
 			options.Height = 700
 		}
 		window := mygo.NewWindow(options)

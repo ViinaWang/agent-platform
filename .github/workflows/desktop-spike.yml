@@ -2,7 +2,7 @@ name: Desktop spike
 
 on:
   push:
-    branches: ['feature/pa-desktop', 'feature/pa-desktop-smoke', 'feature/pa-desktop-review', 'feature/pa-desktop-workspace', 'feature/pa-cumulative', 'feature/pa-file-review', 'feature/pa-install-candidate']
+    branches: ['feature/pa-desktop', 'feature/pa-desktop-smoke', 'feature/pa-desktop-review', 'feature/pa-desktop-workspace', 'feature/pa-cumulative', 'feature/pa-file-review', 'feature/pa-install-candidate', 'feature/pa-session-ui']
     paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', '.github/workflows/pa-package-smoke.yml', '.github/workflows/ci.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/pa/workspace/**', 'internal/pa/workspacedemo/**', 'internal/pa/filereview/**', 'internal/pa/filework/**', 'cmd/pa/**', 'internal/pa/journal/**', 'internal/contract/**', 'go.mod', 'go.sum']
   pull_request:
     paths: ['experiments/desktop/**', '.github/workflows/desktop-spike.yml', '.github/workflows/pa-package-smoke.yml', '.github/workflows/ci.yml', 'internal/pa/run/**', 'internal/pa/policy/**', 'internal/pa/workspace/**', 'internal/pa/workspacedemo/**', 'internal/pa/filereview/**', 'internal/pa/filework/**', 'cmd/pa/**', 'internal/pa/journal/**', 'internal/contract/**', 'go.mod', 'go.sum']
@@ -74,6 +74,10 @@ jobs:
         timeout-minutes: 4
         run: |
           dbus-run-session -- xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/selected_file_x11.py
+      - name: Exercise the native read-only sessions panel
+        if: runner.os == 'Linux'
+        timeout-minutes: 4
+        run: xvfb-run -a -s '-screen 0 1024x768x24' python3 tests/sessions_x11.py
       - name: Preserve CI evidence
         if: always()
         uses: actions/upload-artifact@v7
