@@ -37,4 +37,33 @@ records. Maximum live records is configurable within this bound. Maximum child
 chain depth is 8 and maximum leaf delay is 1,000 logical ticks. Logical time is
 not elapsed time. The CI 10,000-task drain and randomized interleaving tests
 exercise correctness only, not throughput, latency or production isolation.
-Durability, a real worker pool and cross-node execution are out of scope.
+A real worker pool and cross-node execution are out of scope.
+
+## Offline checkpoint and restart
+
+    aor checkpoint save -file /path/to/new/checkpoint.json -after 2
+    aor checkpoint resume -file /path/to/new/checkpoint.json
+
+This sample uses one parent and one sleeping child. Save supports the five
+dispatch boundaries (0 to 4); at boundary 2 the parent is joining and the
+child is sleeping. Resume reads the checkpoint without changing it and
+prints a deterministic final summary. A checkpoint can be resumed repeatedly;
+each resume produces the same result and does not append to the saved file.
+
+The kernel's v1 checkpoint stores a bounded append-only operation history
+and SHA-256 payload checksum. Restore rejects unknown versions, malformed
+data, checksum mismatch and impossible transitions. It reconstructs task IDs,
+event sequence numbers, live tasks, queue order, timers and virtual time,
+then continues at the next dispatch. Replay reconstructs in-memory transitions
+only; it does not rerun external effects or promise exactly-once delivery.
+The checksum detects corruption, not untrusted authorship. Restore only
+trusted checkpoint files.
+
+The executable syncs a sibling temporary file and publishes it with an
+atomic, no-overwrite hard link; the destination filesystem must support
+hard links. Use an explicit path in a trusted directory. The implementation
+covers process restarts, not sudden power-loss guarantees for the parent
+directory entry or recovery of progress since the last save. Snapshot format
+and replay semantics are coupled to the version and require deliberate
+migration if future changes alter task or clock behavior.
+

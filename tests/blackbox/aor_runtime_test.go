@@ -24,6 +24,7 @@ func TestAORRuntimeScenarios(t *testing.T) {
 		{[]string{"-workload=join","-tasks=2"},0,runtimeReport{"join",2,4,8,3,4,0,0,0}},
 		{[]string{"-workload=fault","-tasks=2","-seed=1"},0,runtimeReport{"fault",2,4,8,3,2,2,0,2}},
 		{[]string{"-workload=join","-tasks=2","-cancel-after=2"},130,runtimeReport{"join",2,4,2,0,0,0,4,0}},
+		{[]string{"-workload=sleep","-tasks=2","-seed=0","-cancel-after=3"},130,runtimeReport{"sleep",2,2,3,2,1,0,1,0}},
 		{[]string{"-workload=join","-tasks=1","-capacity=1"},0,runtimeReport{"join",1,1,1,0,0,1,0,0}},
 	} {
 		check(t,execute(t,"aor",append([]string{"runtime"},tc.args...)...),tc.exit,[]runtimeReport{tc.want})

@@ -37,9 +37,9 @@ func (s State) Terminal() bool { return s == Done || s == Failed || s == Cancele
 
 // Program builds a finite child chain. Only the leaf sleeps and can fail.
 type Program struct {
-	Depth int
-	Delay int
-	Fail bool
+	Depth int  `json:"depth"`
+	Delay int  `json:"delay_ticks"`
+	Fail  bool `json:"fail"`
 }
 
 type Task struct {
@@ -109,6 +109,7 @@ type Kernel struct {
 	ready []int
 	sleep timers
 	events []Event
+	journal []operation
 }
 
 func New(capacity int) (*Kernel, error) {
@@ -139,7 +140,13 @@ func (k *Kernel) enqueue(t *record, reason string) {
 	k.ready = append(k.ready, t.ID)
 }
 
-func (k *Kernel) Submit(p Program) (int, error) { return k.admit(0, p) }
+func (k *Kernel) Submit(p Program) (int, error) {
+	id, err := k.admit(0, p)
+	if err == nil {
+		k.journal = append(k.journal, operation{Kind: opSubmit, Program: &p})
+	}
+	return id, err
+}
 
 func (k *Kernel) admit(parent int, p Program) (int, error) {
 	if p.Depth < 0 || p.Depth > MaxDepth || p.Delay < 0 || p.Delay > MaxDelay { return 0, ErrInvalid }
@@ -158,6 +165,7 @@ func (k *Kernel) admit(parent int, p Program) (int, error) {
 // a capacity slot held by an ancestor.
 func (k *Kernel) Step() bool {
 	if len(k.ready) == 0 { return false }
+	k.journal = append(k.journal, operation{Kind: opStep})
 	id := k.ready[0]
 	k.ready = k.ready[1:]
 	t := k.tasks[id-1]
@@ -197,6 +205,7 @@ func (k *Kernel) Step() bool {
 // sharing a deadline wake in registration order; ready work takes precedence.
 func (k *Kernel) WakeNext() bool {
 	if len(k.ready) != 0 || len(k.sleep) == 0 { return false }
+	k.journal = append(k.journal, operation{Kind: opWake})
 	k.now = k.sleep[0].when
 	for len(k.sleep) != 0 && k.sleep[0].when == k.now {
 		v := heap.Pop(&k.sleep).(*timer)
@@ -219,6 +228,14 @@ func (k *Kernel) finish(t *record, s State, reason string) {
 // Cancel marks the subtree parent first. A canceled parent cannot be
 // reawakened by its children. A repeated cancellation is a no-op.
 func (k *Kernel) Cancel(id int) bool {
+	if !k.cancel(id) {
+		return false
+	}
+	k.journal = append(k.journal, operation{Kind: opCancel, ID: id})
+	return true
+}
+
+func (k *Kernel) cancel(id int) bool {
 	if id <= 0 || id > len(k.tasks) { return false }
 	t := k.tasks[id-1]
 	if t.State.Terminal() { return false }
@@ -235,13 +252,17 @@ func (k *Kernel) Cancel(id int) bool {
 		t.timer = nil
 	}
 	k.finish(t, Canceled, "cancel")
-	if t.Child != 0 { k.Cancel(t.Child) }
+	if t.Child != 0 { k.cancel(t.Child) }
 	return true
 }
 
 // CancelAll is linear even when a large ready queue is canceled. No terminal
 // task wakes another during shutdown; every live record receives one event.
 func (k *Kernel) CancelAll() {
+	if k.active == 0 {
+		return
+	}
+	k.journal = append(k.journal, operation{Kind: opCancelAll})
 	k.ready, k.sleep = nil, nil
 	for _, t := range k.tasks {
 		if !t.State.Terminal() {
