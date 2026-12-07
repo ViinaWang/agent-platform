@@ -34,3 +34,32 @@ func TestAORRuntimeScenarios(t *testing.T) {
 		if got.code!=2 || len(got.stdout)!=0 || len(got.stderr)==0 { t.Fatal(args,got) }
 	}
 }
+
+func TestAORRuntimeBudgetOptIn(t *testing.T) {
+	type usage struct {
+		StepsSpent         int `json:"steps_spent"`
+		StepsReserved      int `json:"steps_reserved"`
+		AgentSlotsReserved int `json:"agent_slots_reserved"`
+	}
+	type budgetReport struct {
+		runtimeReport
+		Budget usage `json:"budget"`
+	}
+	full := execute(t, "aor", "runtime", "-workload=join", "-tasks=2", "-step-budget=8", "-agent-budget=4")
+	check(t, full, 0, []budgetReport{{runtimeReport{"join", 2, 4, 8, 3, 4, 0, 0, 0}, usage{StepsSpent: 8}}})
+	stop := execute(t, "aor", "runtime", "-workload=join", "-tasks=2", "-step-budget=8", "-agent-budget=4", "-cancel-after=1")
+	check(t, stop, 130, []budgetReport{{runtimeReport{"join", 2, 3, 1, 0, 0, 0, 3, 0}, usage{StepsSpent: 1}}})
+	for _, flags := range [][]string{
+		{"-step-budget=7", "-agent-budget=4"},
+		{"-step-budget=8", "-agent-budget=3"},
+		{"-step-budget=0", "-agent-budget=0"},
+		{"-step-budget=8"},
+		{"-agent-budget=4"},
+	} {
+		args := append([]string{"runtime", "-workload=join", "-tasks=2"}, flags...)
+		got := execute(t, "aor", args...)
+		if got.code != 2 || len(got.stdout) != 0 || len(got.stderr) == 0 {
+			t.Fatalf("expected budget failure for %v, got %+v", flags, got)
+		}
+	}
+}

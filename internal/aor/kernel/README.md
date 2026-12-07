@@ -67,3 +67,28 @@ directory entry or recovery of progress since the last save. Snapshot format
 and replay semantics are coupled to the version and require deliberate
 migration if future changes alter task or clock behavior.
 
+
+## Optional synthetic resource limits
+
+    aor runtime -workload=join -tasks=2 -step-budget=8 -agent-budget=4
+
+Both limits must be specified together; omitting them preserves the original
+runtime and JSON summary. The step budget is spent for the entire kernel
+lifetime. One step is charged per dispatch, including failed or subsequently
+canceled work. The agent budget is a reusable count of reserved live and planned
+records. This is separate from the existing live-task capacity and lifetime
+record cap; either can still reject a spawn.
+
+Before a root is admitted, the kernel reserves the maximum dispatches and
+agent slots of its fixed program. A child receives a slice of that reservation
+without allocating against other roots or charging the global ledger again.
+The parent keeps enough for its own join. Rejected submissions allocate no
+record and consume nothing. Completion, failure and cancellation return unused
+steps and held agent slots, never previously spent steps. This is a synthetic
+resource model: no real billing, deadlines or tenant policies.
+
+The baseline checkpoint remains v1, with unchanged replay and JSON bytes.
+Budget-enabled kernels write v2 with the configuration; replay reconstructs
+spent steps and outstanding reserves. Unknown versions are rejected. To exercise
+a different CLI continuation, save the checkpoint with `-fail-leaf`; resume
+reports failures only when there are any.

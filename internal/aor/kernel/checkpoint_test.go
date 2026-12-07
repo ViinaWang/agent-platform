@@ -142,7 +142,7 @@ func TestCheckpointCorruptionAndVersion(t *testing.T) {
 		{"malformed operation", malformedOp, ErrCheckpointCorrupt},
 		{"unknown operation", unknownOp, ErrCheckpointCorrupt},
 		{"size limit", oversized, ErrCheckpointCorrupt},
-		{"future version", []byte(`{"version":2,"new_format":true}`), ErrCheckpointVersion},
+		{"future version", []byte(`{"version":3,"new_format":true}`), ErrCheckpointVersion},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := Restore(bytes.NewReader(tc.data))

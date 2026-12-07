@@ -10,7 +10,10 @@ import (
 	"io"
 )
 
-const checkpointVersion = 1
+const (
+	checkpointVersion       = 1
+	budgetCheckpointVersion = 2
+)
 
 // maxCheckpointOperations is conservative: per record, at most one submit,
 // two successful dispatches, one wake and one effective cancellation. Bulk
@@ -44,6 +47,12 @@ type checkpointState struct {
 	Ops      []operation `json:"operations"`
 }
 
+type budgetCheckpointState struct {
+	Capacity int          `json:"capacity"`
+	Ops      []operation  `json:"operations"`
+	Limits   BudgetLimits `json:"limits"`
+}
+
 type checkpointEnvelope struct {
 	Version int             `json:"version"`
 	Payload json.RawMessage `json:"payload"`
@@ -54,16 +63,27 @@ type checkpointEnvelope struct {
 // bounded versioned journal. Call it at a step boundary from the kernel's
 // owner. The checksum is an integrity check, not authentication.
 func (k *Kernel) Checkpoint() ([]byte, error) {
+	if k.budget != nil {
+		return encodeVersionedCheckpoint(budgetCheckpointVersion, budgetCheckpointState{
+			Capacity: k.capacity,
+			Ops:      k.journal,
+			Limits:   k.budget.limits,
+		})
+	}
 	return encodeCheckpoint(checkpointState{Capacity: k.capacity, Ops: k.journal})
 }
 
 func encodeCheckpoint(s checkpointState) ([]byte, error) {
-	payload, err := json.Marshal(s)
+	return encodeVersionedCheckpoint(checkpointVersion, s)
+}
+
+func encodeVersionedCheckpoint(version int, state any) ([]byte, error) {
+	payload, err := json.Marshal(state)
 	if err != nil {
 		return nil, err
 	}
 	return json.Marshal(checkpointEnvelope{
-		Version: checkpointVersion,
+		Version: version,
 		Payload: payload,
 		SHA256:  payloadDigest(payload),
 	})
@@ -105,7 +125,7 @@ func Restore(r io.Reader) (*Kernel, error) {
 	if err := json.Unmarshal(data, &header); err != nil || header.Version == 0 {
 		return nil, fmt.Errorf("%w: envelope requires a version", ErrCheckpointCorrupt)
 	}
-	if header.Version != checkpointVersion {
+	if header.Version != checkpointVersion && header.Version != budgetCheckpointVersion {
 		return nil, fmt.Errorf("%w: %d", ErrCheckpointVersion, header.Version)
 	}
 	var env checkpointEnvelope
@@ -119,24 +139,44 @@ func Restore(r io.Reader) (*Kernel, error) {
 	if payloadDigest(env.Payload) != env.SHA256 {
 		return nil, fmt.Errorf("%w: checksum mismatch", ErrCheckpointCorrupt)
 	}
-	var snapshot checkpointState
-	if err := decodeExact(env.Payload, &snapshot); err != nil {
-		return nil, fmt.Errorf("%w: payload: %v", ErrCheckpointCorrupt, err)
+	var k *Kernel
+	var ops []operation
+	switch env.Version {
+	case checkpointVersion:
+		var snapshot checkpointState
+		if err := decodePayload(env.Payload, &snapshot); err != nil {
+			return nil, err
+		}
+		ops = snapshot.Ops
+		k, err = New(snapshot.Capacity)
+	case budgetCheckpointVersion:
+		var snapshot budgetCheckpointState
+		if err := decodePayload(env.Payload, &snapshot); err != nil {
+			return nil, err
+		}
+		ops = snapshot.Ops
+		k, err = NewWithBudget(snapshot.Capacity, snapshot.Limits)
 	}
-	canonical, err := json.Marshal(snapshot)
-	if err != nil || !bytes.Equal(canonical, env.Payload) || len(snapshot.Ops) > maxCheckpointOperations {
-		return nil, fmt.Errorf("%w: noncanonical or oversized payload", ErrCheckpointCorrupt)
+	if err != nil || len(ops) > maxCheckpointOperations {
+		return nil, fmt.Errorf("%w: invalid limits or operation count", ErrCheckpointCorrupt)
 	}
-	k, err := New(snapshot.Capacity)
-	if err != nil {
-		return nil, fmt.Errorf("%w: capacity", ErrCheckpointCorrupt)
-	}
-	for i, op := range snapshot.Ops {
+	for i, op := range ops {
 		if !replay(k, op) {
 			return nil, fmt.Errorf("%w: impossible operation %d", ErrCheckpointCorrupt, i+1)
 		}
 	}
 	return k, nil
+}
+
+func decodePayload(data []byte, state any) error {
+	if err := decodeExact(data, state); err != nil {
+		return fmt.Errorf("%w: payload: %v", ErrCheckpointCorrupt, err)
+	}
+	canonical, err := json.Marshal(state)
+	if err != nil || !bytes.Equal(canonical, data) {
+		return fmt.Errorf("%w: noncanonical payload", ErrCheckpointCorrupt)
+	}
+	return nil
 }
 
 func replay(k *Kernel, op operation) bool {

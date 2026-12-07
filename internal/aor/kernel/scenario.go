@@ -8,6 +8,7 @@ type Scenario struct {
 	Roots int
 	Capacity int
 	Seed uint64
+	Budget *BudgetLimits
 	CancelAfter int // -1 disables deterministic cancellation at a dispatch boundary
 }
 
@@ -21,13 +22,20 @@ type Report struct {
 	Failed int `json:"failed"`
 	Canceled int `json:"canceled"`
 	FaultRoot int `json:"fault_root,omitempty"`
+	Budget *BudgetUsage `json:"budget,omitempty"`
 }
 
 // Exercise uses only a virtual clock and fixed-length programs. Every root is
 // admitted before dispatch. With insufficient space for a subsequent spawn
 // the spawning parent fails explicitly; it cannot block the sole executor.
 func Exercise(ctx context.Context, s Scenario) (Report, error) {
-	k, err := New(s.Capacity)
+	var k *Kernel
+	var err error
+	if s.Budget == nil {
+		k, err = New(s.Capacity)
+	} else {
+		k, err = NewWithBudget(s.Capacity, *s.Budget)
+	}
 	if err != nil || s.Roots < 1 || s.Roots > MaxTasks || s.CancelAfter < -1 { return Report{}, ErrInvalid }
 	if s.Roots > s.Capacity { return Report{}, ErrFull }
 	r := Report{Workload:s.Name, Roots:s.Roots}
@@ -61,6 +69,9 @@ func Exercise(ctx context.Context, s Scenario) (Report, error) {
 		case Failed: r.Failed++
 		case Canceled: r.Canceled++
 		}
+	}
+	if usage, enabled := k.Budget(); enabled {
+		r.Budget = &usage
 	}
 	return r, err
 }

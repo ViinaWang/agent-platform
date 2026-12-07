@@ -16,6 +16,7 @@ type checkpointStatus struct {
 	Events   int   `json:"events"`
 	Done     int   `json:"done"`
 	Canceled int   `json:"canceled"`
+	Failed   int   `json:"failed,omitempty"`
 }
 
 func TestAORCheckpointAcrossProcesses(t *testing.T) {
@@ -57,7 +58,7 @@ func TestAORRejectsBrokenCheckpointFile(t *testing.T) {
 		message string
 	}{
 		{`{"version":1`, "invalid or corrupt AOR checkpoint"},
-		{`{"version":2}`, "unsupported AOR checkpoint version"},
+		{`{"version":3}`, "unsupported AOR checkpoint version"},
 	} {
 		path := filepath.Join(t.TempDir(), "broken.json")
 		if err := os.WriteFile(path, []byte(tc.data), 0600); err != nil {
@@ -68,4 +69,12 @@ func TestAORRejectsBrokenCheckpointFile(t *testing.T) {
 			t.Fatalf("bad checkpoint rejection: %+v", got)
 		}
 	}
+}
+
+func TestAORResumesTheSavedWorkload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "seeded failure.json")
+	save := execute(t, "aor", "checkpoint", "save", "-file", path, "-after=2", "-fail-leaf")
+	check(t, save, 0, []checkpointStatus{{Tasks: 2, Active: 2, Events: 6}})
+	resume := execute(t, "aor", "checkpoint", "resume", "-file", path)
+	check(t, resume, 0, []checkpointStatus{{Tick: 3, Tasks: 2, Events: 12, Failed: 2}})
 }

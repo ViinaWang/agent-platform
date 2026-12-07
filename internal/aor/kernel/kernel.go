@@ -63,6 +63,7 @@ type record struct {
 	program Program
 	waited bool
 	timer *timer
+	hold reservation
 }
 
 type timer struct {
@@ -110,6 +111,7 @@ type Kernel struct {
 	sleep timers
 	events []Event
 	journal []operation
+	budget *budgetLedger
 }
 
 func New(capacity int) (*Kernel, error) {
@@ -152,8 +154,12 @@ func (k *Kernel) admit(parent int, p Program) (int, error) {
 	if p.Depth < 0 || p.Depth > MaxDepth || p.Delay < 0 || p.Delay > MaxDelay { return 0, ErrInvalid }
 	if k.active >= k.capacity { return 0, ErrFull }
 	if len(k.tasks) >= MaxTasks { return 0, ErrLimit }
+	hold, err := k.reserve(parent, p)
+	if err != nil {
+		return 0, err
+	}
 	id := len(k.tasks)+1
-	t := &record{Task: Task{ID: id, Parent: parent}, program: p}
+	t := &record{Task: Task{ID: id, Parent: parent}, program: p, hold: hold}
 	k.tasks = append(k.tasks, t)
 	k.active++
 	k.enqueue(t, "admitted")
@@ -169,6 +175,7 @@ func (k *Kernel) Step() bool {
 	id := k.ready[0]
 	k.ready = k.ready[1:]
 	t := k.tasks[id-1]
+	k.spendStep(t)
 	k.move(t, Running, "dispatch")
 	switch {
 	case t.Child != 0:
@@ -217,6 +224,7 @@ func (k *Kernel) WakeNext() bool {
 }
 
 func (k *Kernel) finish(t *record, s State, reason string) {
+	k.release(t)
 	k.move(t, s, reason)
 	k.active--
 	if t.Parent != 0 {
@@ -267,6 +275,7 @@ func (k *Kernel) CancelAll() {
 	for _, t := range k.tasks {
 		if !t.State.Terminal() {
 			t.timer = nil
+			k.release(t)
 			k.move(t, Canceled, "cancel")
 			k.active--
 		}
