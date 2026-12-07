@@ -18,7 +18,9 @@ archive. The renderer does not promise to preserve all text in a long session.
 The desktop workflow builds an unsigned binary on Windows, Linux and macOS,
 tests the session reducer plus a 100,000-chunk ring fixture, and operates the
 rendered Start, Allow once, Decline and Cancel controls through MyGo's in-memory
-UI tester. Go unit tests are not GPU tests. OS window launch, real Chinese IME
+UI tester. On Linux a separate Xvfb step checks that the actual binary maps its
+window on a virtual X11 display. A mapped window is not a GPU rendering or visual
+quality test. Physical OS window launch, real Chinese IME
 composition/candidate placement, accessibility with assistive technology,
 long-stream frame pacing, installers, code signing and packaging are unverified.
 The fake clock checks ordering, not responsiveness. The workflow artifacts are

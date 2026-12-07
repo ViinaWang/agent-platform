@@ -15,11 +15,10 @@ type desktop struct {
 	run   demo.Session
 	draft string // Local input sample only; never submitted to a service.
 	next  time.Time
-	now   func() time.Time
 }
 
 func (d *desktop) view(c *ui.Context) {
-	now := d.now()
+	now := c.Now()
 	if d.run.Phase() == demo.Running {
 		if !now.Before(d.next) {
 			d.run.Tick()
@@ -67,7 +66,7 @@ func (d *desktop) view(c *ui.Context) {
 }
 
 func main() {
-	d := &desktop{now: time.Now}
+	d := &desktop{}
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{
 			Title: "Personal Agent · Desktop fixture", Width: 640, Height: 480,

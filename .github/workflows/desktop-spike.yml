@@ -40,7 +40,7 @@ jobs:
           mkdir -p evidence dist
           go version | tee evidence/toolchain.txt
           go mod tidy
-          cat go.mod go.sum
+          git diff --exit-code -- go.mod go.sum
           go mod verify
       - name: Verify fixtures and UI with no desktop session
         run: |
@@ -53,6 +53,9 @@ jobs:
           suffix=''
           if [[ "$RUNNER_OS" == Windows ]]; then suffix='.exe'; fi
           CGO_ENABLED=0 go build -mod=readonly -trimpath -o "dist/pa-desktop$suffix" .
+      - name: Map the fixture window on a virtual X11 display
+        if: runner.os == 'Linux'
+        run: xvfb-run -a bash tests/linux-window.sh
       - name: Preserve CI evidence
         if: always()
         uses: actions/upload-artifact@v7
