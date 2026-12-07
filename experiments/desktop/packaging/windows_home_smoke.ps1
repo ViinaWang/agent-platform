@@ -36,7 +36,7 @@ function Find-WithinWindow([string]$name) {
     $script:window.FindAll($childScope, $condition)
 }
 
-function Wait-Element([string]$name, $controlType = $null, $pattern = $null, [switch]$RequireVisible) {
+function Wait-Element([string]$name, $controlType = $null, $pattern = $null, [switch]$RequireVisible, [double]$TimeoutSeconds = 12, [switch]$IfPresent) {
     $limit = [System.Diagnostics.Stopwatch]::StartNew()
     do {
         if ($script:app.HasExited) { throw "App exited waiting for '$name'." }
@@ -60,8 +60,8 @@ function Wait-Element([string]$name, $controlType = $null, $pattern = $null, [sw
             # MyGo replaces elements between frames; only re-resolve the read.
         }
         Start-Sleep -Milliseconds 100
-    } while ($limit.Elapsed.TotalSeconds -lt 12)
-    throw "Windows UIA did not expose '$name' with the expected type/pattern."
+    } while ($limit.Elapsed.TotalSeconds -lt $TimeoutSeconds)
+    if (-not $IfPresent) { throw "Windows UIA did not expose '$name' with the expected type/pattern." }
 }
 
 function Invoke-Control([string]$name) {
@@ -71,22 +71,25 @@ function Invoke-Control([string]$name) {
 }
 
 function Select-SavedSession([string]$id, [int]$expectedRevision) {
-    # The list can be refreshed between resolving and invoking this virtual
-    # UIA row. Only selecting/reloading this already identified, read-only
-    # local session may retry for a specifically stale element. No mutating
-    # control (initialize, create, commit) goes through this helper.
+    # The list can repaint between resolving and invoking a virtual row,
+    # either returning stale or dropping the delayed read selection. Wait
+    # for the idle list control, and verify the actual transition rather
+    # than treating a successful Invoke return as proof of a read.
+    # No initialize/create/commit or other write goes through this helper.
     $name = "Open Local $id"
+    $revision = "Saved turns through revision $expectedRevision"
     for ($attempt = 1; $attempt -le 4; $attempt++) {
+        $null = Wait-Element 'Refresh sessions' $buttonType ($invoke::Pattern)
+        if ($null -ne (Wait-Element $revision -TimeoutSeconds 0.1 -IfPresent)) { return }
         try {
             Invoke-Control $name
-            break
         } catch {
-            $cause = $_.Exception.GetBaseException()
-            if ($cause -isnot [System.Windows.Automation.ElementNotAvailableException] -or $attempt -eq 4) { throw }
-            Start-Sleep -Milliseconds 150
+            if ($_.Exception.GetBaseException() -isnot [System.Windows.Automation.ElementNotAvailableException]) { throw }
         }
+        if ($null -ne (Wait-Element $revision -TimeoutSeconds 1.5 -IfPresent)) { return }
+        Write-Host "Waiting for saved history; re-resolving only the read-only row (attempt $attempt)."
     }
-    $null = Wait-Element "Saved turns through revision $expectedRevision"
+    $null = Wait-Element $revision
 }
 
 function Set-Edit([string]$name, [string]$text) {
@@ -114,6 +117,7 @@ function Dump-Tree {
             }
         })
         $rows | Set-Content -LiteralPath (Join-Path $Evidence 'windows-home-uia.txt') -Encoding UTF8
+        foreach ($row in $rows) { Write-Host "Fixture UIA: $row" }
     } catch {
         Write-Host "Unable to dump this fixture's UIA tree: $($_.Exception.GetType().Name)"
     }
