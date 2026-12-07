@@ -95,7 +95,7 @@ def click(window, frame, label):
 def run(scenario, button, status):
     with (EVIDENCE / f"{scenario}-process.log").open("w") as log:
         app = subprocess.Popen(
-            ["./dist/pa-desktop"], stdout=log, stderr=subprocess.STDOUT
+            ["./dist/pa-desktop", "--review-fixture"], stdout=log, stderr=subprocess.STDOUT
         )
         try:
             window = until_window(app, scenario)
@@ -139,7 +139,7 @@ def run_workspace(workspace, state):
     before = readme.read_bytes()
     with (EVIDENCE / "workspace-process.log").open("w") as log:
         app = subprocess.Popen(
-            ["./dist/pa-desktop"], stdout=log, stderr=subprocess.STDOUT
+            ["./dist/pa-desktop", "--review-fixture"], stdout=log, stderr=subprocess.STDOUT
         )
         try:
             window = until_window(app, "workspace")

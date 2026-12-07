@@ -190,6 +190,31 @@ synthetic payload, normal HTTPS certificate validation against an ephemeral
 CA trusted for the child process only, and no real endpoint or key.
 Windows/macOS build and headless results are not native interaction tests.
 
+## Offline Home
+
+The combined app starts without arguments in **Offline Home**. The Home
+screen does not open a directory, read credentials or start a provider.
+Open **Sessions** to explicitly open or initialize an existing empty
+private folder before creating or selecting a local session. From a
+selected session only, **Provider review** offers an explicit route setup;
+that does not connect or send a prompt. The confirmed send and the separate
+commit remain in the existing provider panel.
+
+**Workspace** uses a locally selected root for browsing, literal search
+and selecting bounded evidence. **Reviews** from the navigation is
+status-only. Approval and Apply controls are present only in an explicitly
+linked review opened from selected Workspace evidence, with the existing
+exact preview/approval rules. Navigating away from a dirty draft offers
+an explicit discard or **Keep editing**, and cancelling an in-flight read
+or send waits for teardown. A write has no cancel/retry button; unconfirmed
+results display reconciliation guidance.
+
+The previous standalone simulation is available as `--review-fixture`.
+Existing development flags remain separate. Linux native Home CI runs
+only on the combined branch against disposable local sessions/files.
+Headless Home tests cover the renderer, discard, cancel and recovery
+without opening a real workspace or provider.
+
 ## Verification and limits
 
 - Windows, Linux and macOS: unsigned build, host-bridge tests, in-memory
