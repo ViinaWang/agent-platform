@@ -15,7 +15,7 @@ connect a model or read a workspace at startup.
 | Package | Start | Runtime expectations |
 | --- | --- | --- |
 | Windows ZIP | Open `pa-desktop.exe` from the extracted folder. | Windows 10/11. No WebView2 dependency for the native view. |
-| macOS ZIP | Open `PA Desktop.app` from the extracted folder. | macOS 12 or later. No installer or updater. |
+| macOS ZIP | Open `PA Desktop.app` from the extracted folder. | [macOS 13 Ventura or later](https://go.dev/doc/go1.27#darwin). No installer or updater. |
 | Linux TGZ | Run `./pa-desktop` from the extracted folder. | Graphical session, GTK 3 and the graphics libraries supplied by your distro. No WebKitGTK dependency for the native view. |
 
 Packages are not Developer ID / Authenticode signed or notarized, and system

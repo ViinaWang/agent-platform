@@ -120,7 +120,7 @@ def build(args):
                 "CFBundlePackageType": "APPL",
                 "CFBundleShortVersionString": "0.1.0",
                 "CFBundleVersion": "1",
-                "LSMinimumSystemVersion": "12.0",
+                "LSMinimumSystemVersion": "13.0",
                 "NSHighResolutionCapable": True,
             }, stream)
         installed = root / "MacOS" / MAC_EXE
@@ -203,6 +203,7 @@ def verify(args):
             plist = plistlib.load(stream)
         assert plist["CFBundleIdentifier"] == BUNDLE_ID
         assert plist["CFBundleExecutable"] == executable.name
+        assert plist["LSMinimumSystemVersion"] == "13.0"
     assert "vcs.revision=" + meta["commit"] in command("go", "version", "-m", str(executable))
     print(f"verified {base}: architecture, checksums, clean checkout metadata, {len(payload)} files")
 
