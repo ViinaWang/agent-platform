@@ -186,6 +186,9 @@ func (o *operation) entries(dir *os.Root) ([]fs.DirEntry, error) {
 	if err := o.ctx.Err(); err != nil {
 		return nil, err
 	}
+	if o.entryLeft <= 0 {
+		return nil, ErrLimit
+	}
 	f, err := dir.Open(".")
 	if err != nil {
 		return nil, ErrScope
@@ -199,10 +202,18 @@ func (o *operation) entries(dir *os.Root) ([]fs.DirEntry, error) {
 		if err := o.ctx.Err(); err != nil {
 			return nil, err
 		}
-		n := min(64, min(maxDirectoryEntries-len(all), o.entryLeft)+1)
+		// ReadDir(0) means unbounded enumeration, not "read nothing".
+		// The per-directory sentinel is permitted only inside the global budget.
+		n := min(64, o.entryLeft, maxDirectoryEntries-len(all)+1)
+		if n <= 0 {
+			return nil, ErrLimit
+		}
 		batch, err := f.ReadDir(n)
+		if len(batch) > n {
+			return nil, ErrLimit
+		}
 		o.entryLeft -= len(batch)
-		if len(all)+len(batch) > maxDirectoryEntries || o.entryLeft < 0 {
+		if len(all)+len(batch) > maxDirectoryEntries {
 			return nil, ErrLimit
 		}
 		all = append(all, batch...)

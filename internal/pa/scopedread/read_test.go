@@ -210,3 +210,42 @@ func TestRawDirectoryCapAndBoundaryComparison(t *testing.T) {
 		t.Fatal("a different filesystem boundary was accepted")
 	}
 }
+
+func TestGlobalDirectoryBudgetExhaustionIsSticky(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "empty"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	fixtureWrite(t, root, "pair/a.txt", "a")
+	fixtureWrite(t, root, "pair/b.txt", "b")
+	h := openFixture(t, root)
+	empty, err := h.root.OpenRoot("empty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer empty.Close()
+	pair, err := h.root.OpenRoot("pair")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pair.Close()
+
+	op, done := h.op(t.Context())
+	defer done()
+	op.entryLeft = 1
+	if rows, err := op.entries(empty); err != nil || len(rows) != 0 || op.entryLeft != 1 {
+		t.Fatalf("empty directory with remaining budget: rows=%d left=%d err=%v", len(rows), op.entryLeft, err)
+	}
+	if rows, err := op.entries(pair); !errors.Is(err, ErrLimit) || len(rows) != 0 || op.entryLeft != 0 {
+		t.Fatalf("exhaustion changed budget or returned partial entries: rows=%d left=%d err=%v", len(rows), op.entryLeft, err)
+	}
+	for _, dir := range []*os.Root{empty, pair, h.root} {
+		if rows, err := op.entries(dir); !errors.Is(err, ErrLimit) || len(rows) != 0 || op.entryLeft != 0 {
+			t.Fatalf("spent budget allowed another enumeration: rows=%d left=%d err=%v", len(rows), op.entryLeft, err)
+		}
+	}
+	s := search{op: op, query: "a", hitsLeft: 1, outputLeft: MaxOutputBytes}
+	if err := s.visit(h.root, "."); err != nil || !s.stopped || !s.out.Truncated || len(s.out.Hits) != 0 {
+		t.Fatalf("spent budget did not stop recursion: %+v, %v", s.out, err)
+	}
+}

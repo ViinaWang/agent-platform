@@ -233,11 +233,19 @@ func (h *Host) Search(ctx context.Context, r contracts.SearchRequest) (contracts
 }
 
 func (s *search) visit(dir *os.Root, path string) error {
+	if err := s.op.ctx.Err(); err != nil {
+		return err
+	}
+	if s.op.entryLeft <= 0 {
+		s.out.Truncated, s.stopped = true, true
+		return nil
+	}
 	entries, err := s.op.entries(dir)
 	if errors.Is(err, ErrLimit) {
 		// The raw directory cannot be completely enumerated within the
 		// budget. Never sort a platform-dependent partial enumeration.
 		s.out.Truncated = true
+		s.stopped = s.op.entryLeft <= 0
 		return nil
 	}
 	if err != nil {
@@ -246,6 +254,10 @@ func (s *search) visit(dir *os.Root, path string) error {
 	for _, entry := range entries {
 		if err := s.op.ctx.Err(); err != nil {
 			return err
+		}
+		if s.op.entryLeft <= 0 {
+			s.out.Truncated, s.stopped = true, true
+			return nil
 		}
 		name := entry.Name()
 		p := joined(path, name)
