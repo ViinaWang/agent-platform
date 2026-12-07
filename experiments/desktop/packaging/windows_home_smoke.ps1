@@ -105,6 +105,9 @@ function Start-Home([string]$phase) {
     $script:app = Start-Process -FilePath $Executable -WorkingDirectory $WorkDir -PassThru `
         -RedirectStandardOutput (Join-Path $Evidence "windows-home-$phase.out") `
         -RedirectStandardError (Join-Path $Evidence "windows-home-$phase.err")
+    # Windows PowerShell's redirected Start-Process can otherwise lose
+    # ExitCode after shutdown. Keep the exact process handle until Dispose.
+    $null = $script:app.Handle
     $limit = [System.Diagnostics.Stopwatch]::StartNew()
     do {
         if ($script:app.HasExited) { throw "Extracted app exited before its no-argument window." }
@@ -133,7 +136,8 @@ function Stop-Home([switch]$CloseGracefully) {
                 if (-not $script:app.CloseMainWindow() -or -not $script:app.WaitForExit(5000)) {
                     throw 'The extracted app did not exit after closing its main window.'
                 }
-                if ($script:app.ExitCode -ne 0) { throw 'The extracted app did not close successfully.' }
+                $exitCode = $script:app.get_ExitCode()
+                if ($exitCode -ne 0) { throw "The extracted app closed with exit code $exitCode." }
             } else {
                 $script:app.Kill()
                 $null = $script:app.WaitForExit(5000)
@@ -249,7 +253,9 @@ try {
     $field = Wait-Element 'Local message for mock turn' $editType ($value::Pattern)
     if ($field.Current.Value) { throw 'A draft was restored instead of just the saved history.' }
     Stop-Home -CloseGracefully
-    Write-Host 'Downloaded Windows Home: native UIA initialize/create/edit, no pre-save write, explicit mock save, fresh-process reopen; exact SQLite only via read-only extracted CLI.'
+    $proof = 'Downloaded Windows Home: native UIA initialize/create/edit, no pre-save write, explicit mock save, fresh-process reopen; exact SQLite only via read-only extracted CLI.'
+    $proof | Set-Content -LiteralPath (Join-Path $Evidence 'windows-home-proof.txt') -Encoding UTF8
+    Write-Host $proof
 } catch {
     Dump-Tree
     throw

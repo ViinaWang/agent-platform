@@ -263,13 +263,15 @@ jobs:
       - name: Exercise downloaded Windows Home and CLI through native accessibility controls
         if: runner.os == 'Windows' && (github.ref_name == 'feature/pa-package-windows-home' || github.head_ref == 'feature/pa-package-windows-home')
         timeout-minutes: 5
-        shell: powershell
+        shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $archive = Join-Path $env:PKG_ROOT ("unpacked/" + $env:PKG_BASE)
           $logs = Join-Path $env:PKG_ROOT 'evidence'
-          & './packaging/windows_home_smoke.ps1' -Executable (Join-Path $archive 'pa-desktop.exe') `
-            -Cli (Join-Path $archive 'bin/pa.exe') -WorkDir (Join-Path $env:PKG_ROOT 'empty') -Evidence $logs
+          powershell.exe -NoProfile -NoLogo -NonInteractive -MTA -File './packaging/windows_home_smoke.ps1' `
+            -Executable (Join-Path $archive 'pa-desktop.exe') -Cli (Join-Path $archive 'bin/pa.exe') `
+            -WorkDir (Join-Path $env:PKG_ROOT 'empty') -Evidence $logs
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows interaction was not verified.' }
       - name: Upload package verification evidence
         if: always() && env.PKG_ROOT != ''
         uses: actions/upload-artifact@v7
