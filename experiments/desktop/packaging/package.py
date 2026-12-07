@@ -130,7 +130,7 @@ def build(args):
     installed.chmod(0o755)
     build_info = command("go", "version", "-m", str(binary))
     if "vcs.revision=" + sha not in build_info or "vcs.modified=false" not in build_info:
-        raise ValueError("binary was not stamped with the exact clean checkout")
+        raise ValueError(f"binary was not stamped with the exact clean checkout {sha}:\n{build_info}")
     (package / "DEPENDENCIES.txt").write_text(
         "\n".join(build_info.splitlines()[1:]) + "\n", encoding="utf-8"
     )
