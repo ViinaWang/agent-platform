@@ -25,7 +25,7 @@ func historyCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 	action := args[0]
 	flags := flag.NewFlagSet("pa history "+action, flag.ContinueOnError)
-	flags.SetOutput(stderr)
+	flags.SetOutput(io.Discard)
 	state := flags.String("state", "", "absolute dedicated private history directory")
 	session := flags.Uint64("session", 0, "numeric session identity")
 	runID := flags.Uint64("run", 0, "numeric run identity returned by fixture")
@@ -33,8 +33,11 @@ func historyCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	limit := flags.Int("limit", 25, "list/read page size (1-100)")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			flags.SetOutput(stderr)
+			flags.PrintDefaults()
 			return 0
 		}
+		fmt.Fprintln(stderr, "invalid history flags; see pa history -help")
 		return 2
 	}
 	valid := filepath.IsAbs(*state) && flags.NArg() == 0 && *session <= math.MaxInt64 && *runID <= math.MaxInt64 &&

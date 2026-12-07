@@ -18,10 +18,10 @@ import (
 )
 
 const (
-	databaseName = "pa-history.sqlite3"
+	databaseName  = "pa-history.sqlite3"
 	schemaVersion = 1
-	MaxEvents    = 10000
-	MaxPage      = 100
+	MaxEvents     = 10000
+	MaxPage       = 100
 )
 
 var (
@@ -34,38 +34,38 @@ var (
 type Kind string
 
 const (
-	Started Kind = "run.started"
-	Delta Kind = "run.delta"
+	Started   Kind = "run.started"
+	Delta     Kind = "run.delta"
 	Completed Kind = "run.completed"
-	Canceled Kind = "run.canceled"
-	Failed Kind = "run.failed"
+	Canceled  Kind = "run.canceled"
+	Failed    Kind = "run.failed"
 )
 
 type State string
 
 const (
 	Incomplete State = "incomplete"
-	Done State = "completed"
-	Stopped State = "canceled"
-	Error State = "failed"
+	Done       State = "completed"
+	Stopped    State = "canceled"
+	Error      State = "failed"
 )
 
 type Summary struct {
 	Session uint64 `json:"session_id"`
-	Run uint64 `json:"run_id"`
-	State State `json:"state"`
-	Last uint64 `json:"last_sequence"`
+	Run     uint64 `json:"run_id"`
+	State   State  `json:"state"`
+	Last    uint64 `json:"last_sequence"`
 }
 
 type Event struct {
 	Sequence uint64 `json:"sequence"`
-	Kind Kind `json:"kind"`
+	Kind     Kind   `json:"kind"`
 }
 
 type RunPage struct {
 	Runs []Summary `json:"runs"`
-	Next uint64 `json:"next_cursor"`
-	More bool `json:"more"`
+	Next uint64    `json:"next_cursor"`
+	More bool      `json:"more"`
 }
 
 type EventPage struct {
