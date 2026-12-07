@@ -1,0 +1,68 @@
+name: PA extracted Windows Home probe
+
+on:
+  push:
+    branches: ['feature/pa-package-windows-home-probe']
+    paths: ['.github/workflows/pa-windows-home-probe.yml', 'experiments/desktop/packaging/**']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    name: Verify exact Windows archive independently of other package runners
+    runs-on: windows-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: experiments/desktop
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Download only the built Windows artifact from exact candidate
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: '47835345444'
+          name: pa-desktop-windows-amd64-package
+          path: ${{ runner.temp }}/pa-windows-home-probe/download
+      - name: Extract and independently verify candidate archive provenance
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'pa-windows-home-probe'
+          $null = New-Item -ItemType Directory -Path (Join-Path $root 'empty'), (Join-Path $root 'evidence')
+          Expand-Archive -LiteralPath (Join-Path $root 'download/pa-desktop-windows-amd64.zip') -DestinationPath (Join-Path $root 'unpacked')
+          # This probe workflow is not the package producer; the archive
+          # must be stamped with the exact Windows artifact build SHA.
+          $env:GITHUB_SHA = '77a3a22b4ee5515397f03352cad739ecd00aee71'
+          python './packaging/package.py' verify --package (Join-Path $root 'unpacked/pa-desktop-windows-amd64') --out (Join-Path $root 'download')
+          if ($LASTEXITCODE -ne 0) { throw 'Downloaded package integrity/provenance check failed.' }
+      - name: Exercise actual extracted Windows Home controls
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'pa-windows-home-probe'
+          $pkg = Join-Path $root 'unpacked/pa-desktop-windows-amd64'
+          powershell.exe -NoProfile -NoLogo -NonInteractive -MTA -File './packaging/windows_home_smoke.ps1' -Executable (Join-Path $pkg 'pa-desktop.exe') -Cli (Join-Path $pkg 'bin/pa.exe') -WorkDir (Join-Path $root 'empty') -Evidence (Join-Path $root 'evidence')
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows interaction was not verified.' }
+      - name: Upload probe evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-home-probe-evidence
+          path: ${{ runner.temp }}/pa-windows-home-probe/evidence
+          if-no-files-found: ignore
+          retention-days: 14
