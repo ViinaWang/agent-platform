@@ -21,19 +21,15 @@ def exercise(flag):
             native.until(app, "Trusted endpoint: https://fixture.invalid/v1/chat/completions")
             native.until(app, "Trusted model: offline-fixture (256 output tokens max)")
             native.press(app, "Choose Research fixture")
-            if flag == "--session-send-fixture":
-                native.fill(app, "First saved revision", "1")
-                native.fill(app, "Last saved revision", "2")
-            else:
-                native.press(app, "Send without saved history")
+            native.until(app, "Selected Research fixture · saved revision 2")
+            native.fill(app, "First saved revision", "1")
+            native.fill(app, "Last saved revision", "2")
             native.fill(app, "New user prompt", "Please inspect the fixture. 中文。")
             native.press(app, "Preview exact send")
+            native.until(app, "Exact send preview ready")
             native.until(app, 'New user prompt: "Please inspect the fixture. 中文。"')
-            if flag == "--session-send-fixture":
-                native.until(app, 'Saved revision 1 · user: "Research question. 你好。"')
-                native.until(app, 'Saved revision 2 · assistant: "Second committed answer. 已保存。"')
-            else:
-                native.until(app, "No saved history selected.")
+            native.until(app, 'Saved revision 1 · user: "Research question. 你好。"')
+            native.until(app, 'Saved revision 2 · assistant: "Second committed answer. 已保存。"')
             absent("Commit completed turn")
             native.press(app, "Confirm this send")
             if flag == "--session-send-cancel-fixture":

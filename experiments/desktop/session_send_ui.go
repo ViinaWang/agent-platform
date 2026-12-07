@@ -329,12 +329,12 @@ func (d *desktop) composeSessionSend(c *ui.Context, p *sessionSendPanel) {
 		return
 	}
 	ui.Text(c, fmt.Sprintf("Selected %s · saved revision %d", p.selected.Title, p.selected.Revision))
-	ui.Checkbox(c, &p.noHistory, "Send without saved history")
+	ui.Checkbox(c.Key("history-choice"), &p.noHistory, "Send without saved history")
 	if !p.noHistory {
-		ui.TextInput(c, &p.first).Label("First saved revision").MaxLength(20)
-		ui.TextInput(c, &p.last).Label("Last saved revision").MaxLength(20)
+		ui.TextInput(c.Key("first-revision"), &p.first).Label("First saved revision").MaxLength(20)
+		ui.TextInput(c.Key("last-revision"), &p.last).Label("Last saved revision").MaxLength(20)
 	}
-	ui.TextArea(c, &p.prompt).Height(120).Label("New user prompt").MaxLength(sendreview.MaxTextBytes)
+	ui.TextArea(c.Key("new-prompt"), &p.prompt).Height(120).Label("New user prompt").MaxLength(sendreview.MaxTextBytes)
 	if ui.Button(c.Key("preview-send"), "Preview exact send").Clicked() {
 		p.preview(d.parent)
 	}
