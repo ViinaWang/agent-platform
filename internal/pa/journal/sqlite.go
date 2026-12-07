@@ -80,15 +80,17 @@ func OpenSQLite(dir, identity string, initialize bool) (*SQLiteLog, error) {
 		}
 	}
 	path := filepath.ToSlash(filepath.Join(absolute, sqliteFile))
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
+	if strings.HasPrefix(path, "//") {
+		return nil, fmt.Errorf("%w: use a local state directory", ErrConflict)
 	}
 	params := url.Values{
 		"mode": {"rw"},
 		"_txlock": {"immediate"},
 		"_pragma": {"busy_timeout(3000)", "foreign_keys(ON)", "synchronous(FULL)", "trusted_schema(OFF)"},
 	}
-	u := url.URL{Scheme: "file", Path: path, RawQuery: params.Encode()}
+	// Keep the drive letter in file:C:/... on Windows. A URI with
+	// file:///C:/... reaches the Go VFS as /C:/..., which is not a Windows path.
+	u := url.URL{Scheme: "file", Opaque: (&url.URL{Path: path}).EscapedPath(), RawQuery: params.Encode()}
 	db, err := sql.Open("sqlite3", u.String())
 	if err != nil {
 		return nil, err
