@@ -53,6 +53,8 @@ type sendDelta struct{ seal, text string }
 
 type sessionSendPanel struct {
 	source sendreview.Source
+	live bool
+	lastAction sessionSendAction
 	route sendreview.Route
 	model sendreview.Model
 	sessions []sendreview.Session
@@ -67,7 +69,7 @@ type sessionSendPanel struct {
 func (p *sessionSendPanel) start(ctx context.Context, action sessionSendAction, work func(context.Context, chan<- sendDelta) sessionSendReply) {
 	ctx, stop := context.WithCancel(ctx)
 	out, deltas := make(chan sessionSendReply, 1), make(chan sendDelta, 1)
-	p.pending, p.deltas, p.stop = out, deltas, stop
+	p.pending, p.deltas, p.stop, p.lastAction = out, deltas, stop, action
 	go func() {
 		r := work(ctx, deltas)
 		r.action = action
@@ -90,7 +92,7 @@ func (p *sessionSendPanel) poll() {
 		switch r.action {
 		case sendList:
 			if r.err != nil || len(r.sessions) > 8 {
-				p.notice = "Could not load fixture sessions."
+				p.notice = "Could not load the selected session."
 			} else {
 				p.sessions = append([]sendreview.Session(nil), r.sessions...)
 			}
@@ -231,6 +233,27 @@ func sendStatus(m sendreview.Model) string {
 	}
 }
 
+func (p *sessionSendPanel) status() string {
+	if !p.live {
+		return sendStatus(p.model)
+	}
+	switch p.model.Phase {
+	case sendreview.Sending:
+		return "Streaming provider reply. Not saved."
+	case sendreview.Committed:
+		return fmt.Sprintf("Saved in this local session at revision %d.", p.model.Commit.Revision)
+	case sendreview.Failed:
+		return "Provider review failed. No turn saved."
+	case sendreview.Uncertain:
+		if p.lastAction == sendCommit {
+			return "Commit unconfirmed. Inspect the operation ID. Do not retry."
+		}
+		return "Send outcome uncertain. No local turn saved. Do not retry."
+	default:
+		return sendStatus(p.model)
+	}
+}
+
 func (d *desktop) sessionSendView(c *ui.Context) {
 	p := d.sessionSend
 	if !p.started {
@@ -239,13 +262,19 @@ func (d *desktop) sessionSendView(c *ui.Context) {
 	p.poll()
 	ui.Column(c).Fill().Padding(20).Gap(8).Children(func() {
 		ui.Text(c, "Review a session send").FontSize(24).Bold()
-		ui.Text(c, "Offline fixture. No network, credentials, tools or attachments.")
-		ui.Text(c, "Trusted endpoint: "+p.route.Endpoint)
-		ui.Text(c, fmt.Sprintf("Trusted model: %s (%d output tokens max)", p.route.Model, p.route.MaxCompletionTokens))
+		if p.live {
+			ui.Text(c, "Live provider. Confirm sends only the exact reviewed text. No tools or attachments.")
+			ui.Text(c, "Trusted endpoint: "+literal(p.route.Endpoint))
+			ui.Text(c, fmt.Sprintf("Trusted model: %s (%d output tokens max)", literal(p.route.Model), p.route.MaxCompletionTokens))
+		} else {
+			ui.Text(c, "Offline fixture. No network, credentials, tools or attachments.")
+			ui.Text(c, "Trusted endpoint: "+p.route.Endpoint)
+			ui.Text(c, fmt.Sprintf("Trusted model: %s (%d output tokens max)", p.route.Model, p.route.MaxCompletionTokens))
+		}
 		if p.notice != "" {
 			ui.Text(c, p.notice).Bold()
 		}
-		if status := sendStatus(p.model); status != "" {
+		if status := p.status(); status != "" {
 			ui.Text(c, status).Bold()
 		}
 		if p.model.Phase == sendreview.Draft {
@@ -255,7 +284,7 @@ func (d *desktop) sessionSendView(c *ui.Context) {
 		ui.Text(c, fmt.Sprintf("Session: %s, reviewed revision %d", p.selected.Title, p.model.Request.ExpectedRevision))
 		switch p.model.Phase {
 		case sendreview.Ready:
-			if ui.Button(c.Key("confirm-send"), "Confirm this send").Clicked() {
+			if !p.live && ui.Button(c.Key("confirm-send"), "Confirm this send").Clicked() {
 				p.send(d.parent)
 			}
 			if ui.Button(c.Key("discard-unsent"), "Discard this unsent draft").Clicked() {
@@ -273,9 +302,16 @@ func (d *desktop) sessionSendView(c *ui.Context) {
 				p.discard(d.parent)
 			}
 		case sendreview.Committed, sendreview.Cancelled, sendreview.Failed, sendreview.Stale, sendreview.Uncertain:
-			if ui.Button(c.Key("new-draft"), "Return to fixture sessions").Clicked() {
+			back := "Return to fixture sessions"
+			if p.live {
+				back = "Return to local session"
+			}
+			if ui.Button(c.Key("new-draft"), back).Clicked() {
 				p.discard(d.parent)
 			}
+		}
+		if p.live && (p.model.Phase == sendreview.Cancelling || p.model.Phase == sendreview.Cancelled) {
+			ui.Text(c, "Cancellation cannot retract a request already sent.")
 		}
 		ui.Scroll(c).Grow(1).Children(func() {
 			ui.Column(c).Gap(7).Selectable().Children(func() {
@@ -287,6 +323,10 @@ func (d *desktop) sessionSendView(c *ui.Context) {
 				}
 				if p.model.Answer.Text != "" {
 					ui.Text(c, "Completed assistant answer: "+literal(p.model.Answer.Text))
+					if p.live {
+						ui.Text(c, "Local operation ID: "+p.model.Answer.Receipt)
+					}
+
 				}
 				if p.model.Plan.Seal == "" {
 					return
@@ -298,6 +338,9 @@ func (d *desktop) sessionSendView(c *ui.Context) {
 					ui.Text(c, fmt.Sprintf("Saved revision %d · %s: %s", msg.Revision, msg.Role, literal(msg.Text)))
 				}
 				ui.Text(c, "New user prompt: "+literal(p.model.Plan.Request.UserText)).Bold()
+				if p.live && p.model.Phase == sendreview.Ready && ui.Button(c.Key("confirm-live-send"), "Confirm this send").Clicked() {
+					p.send(d.parent)
+				}
 			})
 		})
 	})
@@ -308,11 +351,19 @@ func (d *desktop) sessionSendView(c *ui.Context) {
 
 func (d *desktop) composeSessionSend(c *ui.Context, p *sessionSendPanel) {
 	if p.pending != nil {
-		ui.Text(c, "Loading saved fixture sessions")
+		if p.live {
+			ui.Text(c, "Loading selected local session")
+		} else {
+			ui.Text(c, "Loading saved fixture sessions")
+		}
 		return
 	}
 	if len(p.sessions) == 0 {
-		if ui.Button(c.Key("reload-fixtures"), "Reload fixture sessions").Clicked() {
+		label := "Reload fixture sessions"
+		if p.live {
+			label = "Reload local session"
+		}
+		if ui.Button(c.Key("reload-fixtures"), label).Clicked() {
 			p.list(d.parent)
 		}
 		return

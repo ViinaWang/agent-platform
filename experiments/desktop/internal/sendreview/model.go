@@ -4,6 +4,7 @@ package sendreview
 
 import (
 	"context"
+	"errors"
 	"math"
 	"strings"
 	"unicode/utf8"
@@ -38,6 +39,10 @@ type Message struct {
 	Revision uint64
 	Role, Text string
 }
+
+// ErrStalePreview lets a trusted source cleanly refuse a stale selection
+// before any consent control exists.
+var ErrStalePreview = errors.New("session revision changed before review")
 
 type Preview struct {
 	Request Request
@@ -136,6 +141,10 @@ func (m *Model) BeginPreview(r Request, session Session, route Route) bool {
 
 func (m *Model) LandPreview(p Preview, err error) {
 	if m.Phase != Previewing {
+		return
+	}
+	if errors.Is(err, ErrStalePreview) {
+		m.Phase = Stale
 		return
 	}
 	if err != nil || p.Request != m.Request || !validOpaque(p.Seal) || !exactHistory(p) {

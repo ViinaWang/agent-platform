@@ -166,6 +166,30 @@ AT-SPI tests drive complete, cancelled and stale cases without a model
 endpoint or user data. This is not a live transport or native IME test;
 existing session, workbench and approval windows are unchanged.
 
+## Named local session provider
+
+The combined build adds a distinct opt-in launch, `--local-session-provider`,
+for one already-created local session and a trusted exact HTTPS Chat
+Completions endpoint/model supplied at launch. See the combined CLI help
+for launch flags. Merely opening the window reads the selected session's
+revision, not credentials or the provider. No history is selected
+implicitly. Review the complete roles, texts, new prompt and exact route
+before the **Confirm this send** control at the end of the review.
+
+A confirmed send streams text without writing a turn. Only a complete
+response enables **Commit completed turn**, which saves that one pair
+under its operation ID after a revision check. If commit is unconfirmed,
+inspect the displayed operation ID locally before taking a new action;
+do not resend or retry to recover it. Cancellation cannot retract a
+request already received by the provider. The desktop exposes no token
+input and does not store credentials or attach workspace evidence/tools.
+
+The separate `--session-send-fixture` remains offline. Only the combined
+branch runs the live Linux AT-SPI fixture: disposable SQLite, exact
+synthetic payload, normal HTTPS certificate validation against an ephemeral
+CA trusted for the child process only, and no real endpoint or key.
+Windows/macOS build and headless results are not native interaction tests.
+
 ## Verification and limits
 
 - Windows, Linux and macOS: unsigned build, host-bridge tests, in-memory
