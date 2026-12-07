@@ -1,5 +1,6 @@
-// Observes only the exact no-argument Home app launched by this probe. No UI
-// event is performed, permissions are not requested, and no screenshot is taken.
+// Only the exact no-argument Home app is in scope. The observer is read-only;
+// supplying the extracted CLI adds a disposable native-session exercise.
+// Neither mode prompts for permissions or takes screenshots.
 import ApplicationServices
 import Darwin
 import Foundation
@@ -10,6 +11,8 @@ private struct Result: Codable {
     var window = false
     var offlineHome = false
     var controls: [String] = []
+    var stages: [String] = []
+    var verifiedRevisions: [Int] = []
 }
 
 private let windowTitle = "Personal Agent - Home"
@@ -133,9 +136,288 @@ private func probe(app: URL, cwd: URL) -> Result {
     return observed
 }
 
+private struct ListedSessions: Decodable {
+    struct Session: Decodable { let id: String; let revision: Int }
+    let sessions: [Session]
+}
+
+private struct SavedPage: Decodable {
+    struct Turn: Decodable {
+        let revision: Int
+        let user_text: String
+        let assistant_text: String
+    }
+    let session: ListedSessions.Session
+    let turns: [Turn]
+}
+
+private enum ExerciseFailure: Error, Equatable {
+    case unavailable
+    case mismatch
+}
+
+private let mockText = "A committed native macOS Home mock turn."
+private let dirtyText = "An unsent native macOS Home draft."
+private let mockReply = "[mock · local only] This is a fixed fixture reply. No model or tool was called."
+private let messageField = "Local message for mock turn"
+private let folderField = "Private local session directory"
+
+private func stopProcess(_ process: Process) {
+    if process.isRunning {
+        process.terminate()
+        for _ in 0..<20 where process.isRunning {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+    }
+    process.waitUntilExit()
+}
+
+private func cleanEnvironment(_ cwd: URL) -> [String: String] {
+    ["HOME": cwd.path, "TMPDIR": cwd.path, "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"]
+}
+
+private final class NativeHome {
+    private let process: Process
+    private let root: AXUIElement
+
+    init(app: URL, cwd: URL) throws {
+        let proc = Process()
+        proc.executableURL = app.appendingPathComponent("Contents/MacOS/pa-desktop")
+        proc.arguments = []
+        proc.currentDirectoryURL = cwd
+        proc.environment = cleanEnvironment(cwd)
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try proc.run()
+        let ax = AXUIElementCreateApplication(proc.processIdentifier)
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(ax, &pid) == .success && pid == proc.processIdentifier else {
+            stopProcess(proc)
+            throw ExerciseFailure.unavailable
+        }
+        AXUIElementSetMessagingTimeout(ax, 0.75)
+        process = proc
+        root = ax
+    }
+
+    func stop() { stopProcess(process) }
+
+    private func find(_ label: String, roles: [String] = [], value: String? = nil) throws -> AXUIElement {
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline && process.isRunning {
+            var todo = children(root, kAXWindowsAttribute, 8).filter {
+                attribute($0, kAXTitleAttribute) == windowTitle
+            }
+            var visited = 0
+            while let node = todo.popLast(), visited < 256, Date() < deadline {
+                visited += 1
+                let role = attribute(node, kAXRoleAttribute) ?? ""
+                if roles.isEmpty || roles.contains(role) {
+                    let actual = attribute(node, kAXValueAttribute)
+                    let names = [
+                        attribute(node, kAXTitleAttribute),
+                        attribute(node, kAXDescriptionAttribute),
+                        actual
+                    ]
+                    if names.contains(label), value == nil || actual == value {
+                        return node
+                    }
+                }
+                let budget = min(64, 256 - visited - todo.count)
+                if budget > 0 {
+                    todo.append(contentsOf: children(node, kAXChildrenAttribute, budget))
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        throw ExerciseFailure.unavailable
+    }
+
+    func show(_ label: String) throws {
+        _ = try find(label)
+    }
+
+    func press(_ label: String) throws {
+        let control = try find(label, roles: [kAXButtonRole])
+        guard supportsPress(control), AXUIElementPerformAction(control, kAXPressAction as CFString) == .success else {
+            throw ExerciseFailure.unavailable
+        }
+    }
+
+    func fill(_ label: String, with text: String) throws {
+        let control = try find(label, roles: [kAXTextFieldRole, kAXTextAreaRole])
+        var settable = DarwinBoolean(false)
+        guard AXUIElementIsAttributeSettable(control, kAXValueAttribute as CFString, &settable) == .success,
+              settable.boolValue,
+              AXUIElementSetAttributeValue(control, kAXValueAttribute as CFString, text as CFString) == .success else {
+            throw ExerciseFailure.unavailable
+        }
+        try requireField(label, value: text)
+    }
+
+    func requireField(_ label: String, value: String) throws {
+        _ = try find(label, roles: [kAXTextFieldRole, kAXTextAreaRole], value: value)
+    }
+}
+
+// The extracted CLI is an independent read-only oracle, not the source of
+// setup, edits or confirmations. Keep its output in a private scratch file
+// and do not upload the file or expose the raw on-screen or stored text.
+private func readCLI<T: Decodable>(_ cli: URL, cwd: URL, args: [String], decoding: T.Type) throws -> T {
+    let capture = cwd.appendingPathComponent(UUID().uuidString)
+    let fs = FileManager.default
+    guard fs.createFile(atPath: capture.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
+        throw ExerciseFailure.unavailable
+    }
+    defer { try? fs.removeItem(at: capture) }
+    let output = try FileHandle(forWritingTo: capture)
+    defer { try? output.close() }
+
+    let proc = Process()
+    proc.executableURL = cli
+    proc.arguments = args
+    proc.currentDirectoryURL = cwd
+    proc.environment = cleanEnvironment(cwd)
+    proc.standardOutput = output
+    proc.standardError = FileHandle.nullDevice
+    try proc.run()
+    defer { stopProcess(proc) }
+    let deadline = Date().addingTimeInterval(10)
+    while proc.isRunning && Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.1)
+    }
+    guard !proc.isRunning, proc.terminationStatus == 0 else { throw ExerciseFailure.unavailable }
+    let input = try FileHandle(forReadingFrom: capture)
+    defer { try? input.close() }
+    guard let bytes = try input.read(upToCount: 32769), bytes.count <= 32768 else {
+        throw ExerciseFailure.mismatch
+    }
+    return try JSONDecoder().decode(T.self, from: bytes)
+}
+
+private func listedSession(cli: URL, cwd: URL, state: URL) throws -> String {
+    let row = try readCLI(cli, cwd: cwd, args: ["sessions", "-action=list", "-state=" + state.path],
+                          decoding: ListedSessions.self)
+    guard row.sessions.count == 1, let picked = row.sessions.first, picked.revision == 0,
+          picked.id.utf8.count == 17, picked.id.first == "s",
+          picked.id.dropFirst().allSatisfy({ "0123456789abcdef".contains($0) }) else {
+        throw ExerciseFailure.mismatch
+    }
+    return picked.id
+}
+
+private func assertSaved(cli: URL, cwd: URL, state: URL, id: String, revision: Int) throws {
+    let row = try readCLI(cli, cwd: cwd, args: ["sessions", "-action=read", "-state=" + state.path, "-session-id=" + id],
+                          decoding: SavedPage.self)
+    guard row.session.id == id, row.session.revision == revision, row.turns.count == revision else {
+        throw ExerciseFailure.mismatch
+    }
+    if revision == 1 {
+        guard let turn = row.turns.first, turn.revision == 1,
+              turn.user_text == mockText, turn.assistant_text == mockReply else {
+            throw ExerciseFailure.mismatch
+        }
+    }
+}
+
+private func openSessions(_ app: NativeHome, state: URL, initialize: Bool) throws {
+    try app.show("Offline Home")
+    try app.press("Sessions")
+    try app.show("Home / Sessions")
+    try app.fill(folderField, with: state.path)
+    try app.press(initialize ? "Initialize empty private directory" : "Open local sessions")
+    try app.show("Private local sessions opened.")
+}
+
+private func exercise(app: URL, cwd: URL, cli: URL, observed: Result) -> Result {
+    var milestones = ["exact_offline_home_observed"]
+    var revisionChecks: [Int] = []
+    var step = "private fixture preparation"
+    let state = cwd.appendingPathComponent("private-session", isDirectory: true)
+    do {
+        try FileManager.default.createDirectory(at: state, withIntermediateDirectories: false,
+                                                 attributes: [.posixPermissions: 0o700])
+        let first = try NativeHome(app: app, cwd: cwd)
+        defer { first.stop() }
+        try first.show("Offline Home")
+        guard try FileManager.default.contentsOfDirectory(atPath: state.path).isEmpty else {
+            throw ExerciseFailure.mismatch
+        }
+        step = "native session setup"
+        try openSessions(first, state: state, initialize: true)
+        milestones.append("explicit_private_initialization")
+
+        step = "create and verify committed revision zero"
+        try first.press("Create local session")
+        try first.show("Created a local session.")
+        let id = try listedSession(cli: cli, cwd: cwd, state: state)
+        try first.press("Open Local " + id)
+        try first.show("Saved turns through revision 0")
+        try assertSaved(cli: cli, cwd: cwd, state: state, id: id, revision: 0)
+        revisionChecks.append(0)
+        milestones.append("created_one_session_read_revision_zero")
+
+        step = "native mock commit and independent read"
+        try first.fill(messageField, with: mockText)
+        try first.press("Commit mock turn")
+        try first.show("Mock turn committed locally.")
+        try first.show("Saved turns through revision 1")
+        try assertSaved(cli: cli, cwd: cwd, state: state, id: id, revision: 1)
+        revisionChecks.append(1)
+        milestones.append("exact_mock_pair_committed_and_read")
+
+        step = "dirty draft Keep editing"
+        try first.fill(messageField, with: dirtyText)
+        try first.press("Home")
+        try first.show("Discard the unsaved draft?")
+        try first.press("Keep editing")
+        try first.requireField(messageField, value: dirtyText)
+        milestones.append("dirty_draft_keep_editing_preserved")
+
+        step = "dirty draft Discard and independent read"
+        try first.press("Home")
+        try first.show("Discard the unsaved draft?")
+        try first.press("Discard draft and continue")
+        try first.show("Offline Home")
+        try assertSaved(cli: cli, cwd: cwd, state: state, id: id, revision: 1)
+        revisionChecks.append(1)
+        milestones.append("discard_returned_home_without_commit")
+
+        step = "fresh process explicit reopen"
+        first.stop()
+        let fresh = try NativeHome(app: app, cwd: cwd)
+        defer { fresh.stop() }
+        try openSessions(fresh, state: state, initialize: false)
+        try fresh.press("Open Local " + id)
+        try fresh.show("Saved turns through revision 1")
+        try fresh.requireField(messageField, value: "")
+        try assertSaved(cli: cli, cwd: cwd, state: state, id: id, revision: 1)
+        revisionChecks.append(1)
+        milestones.append("fresh_process_reopened_same_turn_no_dirty_draft")
+        return Result(status: "COMPLETE", reason: "Native actions and independent packaged CLI reads verified the local workflow.",
+                      window: observed.window, offlineHome: observed.offlineHome, controls: observed.controls,
+                      stages: milestones, verifiedRevisions: revisionChecks)
+    } catch {
+        let detail = (error as? ExerciseFailure) == .unavailable
+            ? "required native action, value, or independent read unavailable"
+            : "workflow assertion or I/O did not verify"
+        return Result(status: "PARTIAL", reason: step + ": " + detail,
+                      window: observed.window, offlineHome: observed.offlineHome, controls: observed.controls,
+                      stages: milestones, verifiedRevisions: revisionChecks)
+    }
+}
+
 private let result: Result
-if CommandLine.arguments.count == 3 {
-    result = probe(app: URL(fileURLWithPath: CommandLine.arguments[1]), cwd: URL(fileURLWithPath: CommandLine.arguments[2]))
+if CommandLine.arguments.count == 3 || CommandLine.arguments.count == 4 {
+    let app = URL(fileURLWithPath: CommandLine.arguments[1])
+    let cwd = URL(fileURLWithPath: CommandLine.arguments[2])
+    let observed = probe(app: app, cwd: cwd)
+    if observed.status == "OBSERVED", CommandLine.arguments.count == 4 {
+        result = exercise(app: app, cwd: cwd, cli: URL(fileURLWithPath: CommandLine.arguments[3]), observed: observed)
+    } else {
+        result = observed
+    }
 } else {
     result = Result(status: "FAILED", reason: "Missing extracted app or disposable execution directory.")
 }
@@ -143,4 +425,4 @@ let encoder = JSONEncoder()
 encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 let evidence = try encoder.encode(result)
 print(String(decoding: evidence, as: UTF8.self))
-exit(result.status == "FAILED" ? 1 : 0)
+exit(result.status == "FAILED" || result.status == "PARTIAL" ? 1 : 0)
