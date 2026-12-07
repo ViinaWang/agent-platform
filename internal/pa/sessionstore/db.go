@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/ncruces/go-sqlite3"
 	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
@@ -137,49 +138,49 @@ func Open(ctx context.Context, dir string, create bool) (*Store, error) {
 func (s *Store) prepare(ctx context.Context, create bool) error {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: !create})
 	if err != nil {
-		return schemaError(ctx)
+		return schemaError(ctx, err)
 	}
 	defer tx.Rollback()
 	if create {
 		for _, statement := range []string{createSessions, createTurns, `PRAGMA user_version = 1`} {
 			if _, err := tx.ExecContext(ctx, statement); err != nil {
-				return schemaError(ctx)
+				return schemaError(ctx, err)
 			}
 		}
 	}
 	var version int
 	if err := tx.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil || version != 1 {
-		return schemaError(ctx)
+		return schemaError(ctx, err)
 	}
 	schema := map[string]string{"sessions": createSessions, "turns": createTurns}
 	rows, err := tx.QueryContext(ctx, `SELECT type, name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_autoindex_*'`)
 	if err != nil {
-		return schemaError(ctx)
+		return schemaError(ctx, err)
 	}
 	for rows.Next() {
 		var typ, name, stmt string
 		if err := rows.Scan(&typ, &name, &stmt); err != nil || typ != "table" || stmt == "" || schema[name] != stmt {
 			rows.Close()
-			return schemaError(ctx)
+			return schemaError(ctx, err)
 		}
 		delete(schema, name)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil || len(schema) != 0 {
-		return schemaError(ctx)
+		return schemaError(ctx, err)
 	}
 	var check string
 	if err := tx.QueryRowContext(ctx, `PRAGMA quick_check(1)`).Scan(&check); err != nil || check != "ok" {
-		return schemaError(ctx)
+		return schemaError(ctx, err)
 	}
 	rows, err = tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
 	if err != nil {
-		return schemaError(ctx)
+		return schemaError(ctx, err)
 	}
 	orphan := rows.Next()
 	rows.Close()
 	if err := rows.Err(); err != nil || orphan {
-		return schemaError(ctx)
+		return schemaError(ctx, err)
 	}
 	if err := tx.Commit(); err != nil {
 		if create {
@@ -190,9 +191,16 @@ func (s *Store) prepare(ctx context.Context, create bool) error {
 	return nil
 }
 
-func schemaError(ctx context.Context) error {
+func schemaError(ctx context.Context, cause error) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	for _, unavailable := range []sqlite3.ErrorCode{
+		sqlite3.BUSY, sqlite3.LOCKED, sqlite3.IOERR, sqlite3.CANTOPEN, sqlite3.READONLY, sqlite3.PERM, sqlite3.FULL,
+	} {
+		if errors.Is(cause, unavailable) {
+			return ErrUnavailable
+		}
 	}
 	return ErrCorrupt
 }

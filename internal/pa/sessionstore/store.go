@@ -183,7 +183,7 @@ func (s *Store) List(ctx context.Context, after SessionID, limit int) (SessionPa
 		var id int64
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			return SessionPage{}, schemaError(ctx)
+			return SessionPage{}, schemaError(ctx, err)
 		}
 		ids = append(ids, id)
 	}
@@ -230,7 +230,7 @@ func (s *Store) Read(ctx context.Context, id SessionID, after Revision, limit in
 	for rows.Next() {
 		t, err := scanTurn(rows, id)
 		if err != nil || t.Revision != out.Next+1 || !validInput(t.input()) {
-			return TurnPage{}, schemaError(ctx)
+			return TurnPage{}, schemaError(ctx, err)
 		}
 		out.Turns = append(out.Turns, t)
 		out.Next = t.Revision

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/ncruces/go-sqlite3"
 )
 
 func openTest(t *testing.T, dir string, create bool) *Store {
@@ -259,5 +261,18 @@ func TestCorruptStateAndUnknownSchemaAreNotReinitialized(t *testing.T) {
 			reopened.Close()
 		}
 		t.Fatalf("corrupt database: %v", err)
+	}
+}
+
+func TestStorageErrorsDistinguishAvailabilityFromCorruption(t *testing.T) {
+	for _, e := range []sqlite3.ErrorCode{sqlite3.BUSY, sqlite3.LOCKED, sqlite3.IOERR, sqlite3.READONLY} {
+		if err := schemaError(t.Context(), e); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("temporary database failure reported as corruption: %v", err)
+		}
+	}
+	for _, e := range []sqlite3.ErrorCode{sqlite3.CORRUPT, sqlite3.NOTADB} {
+		if err := schemaError(t.Context(), e); !errors.Is(err, ErrCorrupt) {
+			t.Fatalf("invalid database not reported as corruption: %v", err)
+		}
 	}
 }
