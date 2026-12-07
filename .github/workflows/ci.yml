@@ -6,58 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      unpacked-cli:
-    name: Smoke extracted CLI on ${{ matrix.os }}
-    if: github.ref == 'refs/heads/feature/pa-install-candidate'
-    needs: verify
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version: '1.26.x'
-          cache: false
-      - name: Download and extract binaries from the verified build job
-        uses: actions/download-artifact@v8
-        with:
-          name: m0-${{ matrix.os }}
-          path: unpacked-cli
-      - name: Smoke the extracted binaries without rebuilding them
-        env:
-          AGENT_REQUIRE_BIN: '1'
-          AGENT_BIN_DIR: ${{ github.workspace }}/unpacked-cli/dist
-        run: |
-          set -euo pipefail
-          mkdir -p evidence
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            test -f unpacked-cli/dist/pa.exe
-            test -f unpacked-cli/dist/aor.exe
-          else
-            # Artifact ZIP extraction does not preserve executable mode bits.
-            chmod +x unpacked-cli/dist/pa unpacked-cli/dist/aor
-          fi
-          go test -count=1 -v ./tests/blackbox 2>&1 | tee evidence/unpacked-cli.txt
-      - name: Preserve independent unpacked CLI evidence
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: unpacked-cli-${{ matrix.os }}
-          path: evidence/unpacked-cli.txt
-          if-no-files-found: warn
-          retention-days: 14
-
-  heavy:
+      heavy:
         description: Include Linux fuzz and workload probes
         type: boolean
         required: false
@@ -131,6 +80,57 @@ jobs:
           path: |
             dist/
             evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  unpacked-cli:
+    name: Smoke extracted CLI on ${{ matrix.os }}
+    if: github.ref == 'refs/heads/feature/pa-install-candidate'
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Download and extract binaries from the verified build job
+        uses: actions/download-artifact@v8
+        with:
+          name: m0-${{ matrix.os }}
+          path: unpacked-cli
+      - name: Smoke the extracted binaries without rebuilding them
+        env:
+          AGENT_REQUIRE_BIN: '1'
+          AGENT_BIN_DIR: ${{ github.workspace }}/unpacked-cli/dist
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            test -f unpacked-cli/dist/pa.exe
+            test -f unpacked-cli/dist/aor.exe
+          else
+            # Artifact ZIP extraction does not preserve executable mode bits.
+            chmod +x unpacked-cli/dist/pa unpacked-cli/dist/aor
+          fi
+          go test -count=1 -v ./tests/blackbox 2>&1 | tee evidence/unpacked-cli.txt
+      - name: Preserve independent unpacked CLI evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unpacked-cli-${{ matrix.os }}
+          path: evidence/unpacked-cli.txt
           if-no-files-found: warn
           retention-days: 14
 
