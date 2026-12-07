@@ -27,6 +27,18 @@ private func attribute(_ element: AXUIElement, _ name: String) -> String? {
     return result as? String
 }
 
+// An absent AXValue is not proof that the draft is empty. If the exact
+// text cannot be read, accept only an explicit native zero-character count.
+private func matchesEditableValue(_ element: AXUIElement, _ actual: String?, _ expected: String) -> Bool {
+    if let actual { return actual == expected }
+    guard expected.isEmpty else { return false }
+    var result: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, kAXNumberOfCharactersAttribute as CFString, &result) == .success,
+          let result, CFGetTypeID(result) == CFNumberGetTypeID(),
+          let count = result as? NSNumber else { return false }
+    return count.intValue == 0
+}
+
 private func children(_ element: AXUIElement, _ key: String, _ limit: Int) -> [AXUIElement] {
     var result: CFArray?
     if AXUIElementCopyAttributeValues(element, key as CFString, 0, limit, &result) != .success {
@@ -220,7 +232,7 @@ private final class NativeHome {
                         attribute(node, kAXDescriptionAttribute),
                         actual
                     ]
-                    if names.contains(label), value == nil || actual == value {
+                    if names.contains(label), value.map({ matchesEditableValue(node, actual, $0) }) ?? true {
                         return node
                     }
                 }
@@ -384,17 +396,31 @@ private func exercise(app: URL, cwd: URL, cli: URL, observed: Result) -> Result 
         revisionChecks.append(1)
         milestones.append("discard_returned_home_without_commit")
 
-        step = "fresh process explicit reopen"
+        step = "fresh process launch and Offline Home"
         first.stop()
         let fresh = try NativeHome(app: app, cwd: cwd)
         defer { fresh.stop() }
-        try openSessions(fresh, state: state, initialize: false)
+        try fresh.show("Offline Home")
+        milestones.append("fresh_process_reached_offline_home")
+        step = "fresh Sessions navigation"
+        try fresh.press("Sessions")
+        try fresh.show("Home / Sessions")
+        step = "fresh private folder input"
+        try fresh.fill(folderField, with: state.path)
+        step = "fresh open existing private state"
+        try fresh.press("Open local sessions")
+        try fresh.show("Private local sessions opened.")
+        milestones.append("fresh_process_opened_existing_private_state")
+        step = "fresh selection of the same saved session"
         try fresh.press("Open Local " + id)
         try fresh.show("Saved turns through revision 1")
-        try fresh.requireField(messageField, value: "")
+        step = "fresh independent read of the same exact committed pair"
         try assertSaved(cli: cli, cwd: cwd, state: state, id: id, revision: 1)
         revisionChecks.append(1)
-        milestones.append("fresh_process_reopened_same_turn_no_dirty_draft")
+        milestones.append("fresh_process_reopened_same_turn")
+        step = "fresh editor has zero draft characters"
+        try fresh.requireField(messageField, value: "")
+        milestones.append("fresh_editor_has_no_dirty_draft")
         return Result(status: "COMPLETE", reason: "Native actions and independent packaged CLI reads verified the local workflow.",
                       window: observed.window, offlineHome: observed.offlineHome, controls: observed.controls,
                       stages: milestones, verifiedRevisions: revisionChecks)
