@@ -26,6 +26,9 @@ func execute(t *testing.T, name string, args ...string) result {
 	t.Helper()
 	dir := os.Getenv("AGENT_BIN_DIR")
 	if dir == "" {
+		if os.Getenv("AGENT_REQUIRE_BIN") == "1" {
+			t.Fatal("explicit executable checks require AGENT_BIN_DIR")
+		}
 		t.Skip("requires GitHub Actions artifacts via AGENT_BIN_DIR")
 	}
 	if runtime.GOOS == "windows" {
@@ -130,6 +133,10 @@ type aorRow struct {
 }
 
 func TestAORWaitWakeInOneSlot(t *testing.T) {
+	check(t, execute(t, "aor", "-tasks=1"), 0, []aorRow{
+		{1, "runnable"}, {1, "running"}, {1, "waiting"},
+		{1, "runnable"}, {1, "running"}, {1, "completed"},
+	})
 	check(t, execute(t, "aor", "-tasks=2"), 0, []aorRow{
 		{1, "runnable"}, {2, "runnable"},
 		{1, "running"}, {1, "waiting"}, {2, "running"}, {2, "waiting"},
