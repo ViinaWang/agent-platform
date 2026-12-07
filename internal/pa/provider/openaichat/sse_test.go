@@ -28,6 +28,7 @@ func TestRejectInvalidOrIncompleteSSE(t *testing.T) {
 		{"late choice", finishEvent + finishEvent + doneEvent, ErrProtocol},
 		{"malformed JSON", "data: {\"choices\":\n\n", ErrProtocol},
 		{"ambiguous duplicate", "data: {\"choices\":[],\"CHOICES\":[]}\n\n", ErrProtocol},
+		{"nested Unicode alias", "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":null,\"finiſh_reason\":null}]}\n\n" + finishEvent + doneEvent, ErrProtocol},
 		{"multiple JSON objects", "data: {} {}\n\n", ErrProtocol},
 		{"foreign choice index", "data: {\"choices\":[{\"index\":1,\"delta\":{}}]}\n\n", ErrProtocol},
 		{"incorrect role", "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"system\"}}]}\n\n", ErrProtocol},

@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -286,7 +287,7 @@ func walk(d *json.Decoder, t json.Token, level int) bool {
 			key, ok := k.(string)
 			// Semantic key aliases under encoding/json's case-insensitive
 			// field matching are ambiguous too.
-			normalized := strings.ToLower(key)
+			normalized := foldKey(key)
 			if err != nil || !ok || keys[normalized] {
 				return false
 			}
@@ -299,6 +300,20 @@ func walk(d *json.Decoder, t json.Token, level int) bool {
 	}
 	end, err := d.Token()
 	return err == nil && ((start == '{' && end == json.Delim('}')) || (start == '[' && end == json.Delim(']')))
+}
+
+// foldKey uses the same minimum-rune representative as encoding/json's
+// Unicode simple-fold matching, including aliases of ASCII structural keys.
+func foldKey(key string) string {
+	return strings.Map(func(r rune) rune {
+		for {
+			next := unicode.SimpleFold(r)
+			if next <= r {
+				return next
+			}
+			r = next
+		}
+	}, key)
 }
 
 // tokenFilter redacts a literal configured bearer even when it is echoed
