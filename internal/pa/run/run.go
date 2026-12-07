@@ -47,7 +47,7 @@ func Execute(ctx context.Context, id string, script Script, emit func(contract.E
 	cancel := func() error {
 		cause := ctx.Err()
 		if err := send(contract.Canceled, ""); err != nil {
-			return errors.Join(cause, err)
+			return fmt.Errorf("write cancellation event: %w", err)
 		}
 		return cause
 	}
