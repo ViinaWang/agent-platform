@@ -58,6 +58,10 @@ func TestHomeEffectsDefaultIsInertAndUsesExplicitSavedSession(t *testing.T) {
 		t.Fatal("entering Sessions opened or initialized a directory")
 	}
 	s.local.dir = dir
+	if err := d.navigateHome(d.home.nav.Snapshot().Generation, home.Home, false); !errors.Is(err, home.ErrDiscard) {
+		t.Fatalf("typed setup form did not require explicit discard: %v", err)
+	}
+	// Keep editing, then explicitly submit the same setup form.
 	s.connectLocal(t.Context(), true)
 	if d.home.nav.Snapshot().Active != home.Write ||
 		!errors.Is(d.navigateHome(d.home.nav.Snapshot().Generation, home.Home, true), home.ErrBusy) {

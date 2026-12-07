@@ -273,6 +273,9 @@ func (d *desktop) workbenchReviewView(c *ui.Context, p *workbenchReviewPanel) {
 		if p.status != "" {
 			ui.Text(c, p.status).Bold()
 		}
+		if p.home != nil && p.status == wbrUncertain && p.ref.RunID != "" {
+			ui.Text(c, "Recorded run ID: "+literal(p.ref.RunID))
+		}
 		switch {
 		case p.pending != nil:
 			ui.Text(c, "Waiting for review result")

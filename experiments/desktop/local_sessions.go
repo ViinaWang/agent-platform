@@ -95,13 +95,18 @@ func (s *sessionPanel) connectLocal(ctx context.Context, initialize bool) {
 		access, intent = homeWrite, InitializeEmpty
 	}
 	if s.home != nil {
+		if s.local.source != nil || s.local.input != "" {
+			return
+		}
 		verified, err := ValidateSession(SessionSetup{StateDir: state, Intent: intent})
 		if err != nil {
 			s.local.status = "Select an absolute private local session directory."
 			return
 		}
 		state = verified.StateDir
-		if _, err := s.home.nav.ResetScope(s.home.nav.Snapshot().Generation, false); err != nil {
+		// Clicking Open/Initialize submits the validated setup form rather
+		// than discarding it. An already open session cannot be replaced here.
+		if _, err := s.home.nav.ResetScope(s.home.nav.Snapshot().Generation, true); err != nil {
 			return
 		}
 	}
