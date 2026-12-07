@@ -19,11 +19,12 @@ BUNDLE = "PA Desktop.app"
 MAC_EXE = "pa-desktop"
 BUNDLE_ID = "io.github.viinawang.agent-platform.desktop"
 ROOT_MODULE = "github.com/ViinaWang/agent-platform"
+REPOSITORY = HERE.parents[2]
 LICENSE_PREFIXES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "PATENTS")
 
 
-def command(*args):
-    return subprocess.check_output(args, encoding="utf-8")
+def command(*args, cwd=None):
+    return subprocess.check_output(args, encoding="utf-8", cwd=cwd)
 
 
 def digest(path):
@@ -63,16 +64,17 @@ def verify_architecture(executable, platform, arch):
     assert machine == expected, f"architecture mismatch: {machine:#x} != {expected:#x}"
 
 
-def module_licenses(build_info, directory):
+def module_licenses(builds, directory):
     directory.mkdir(parents=True)
     index = []
     versions = {}
-    for line in build_info.splitlines():
-        parts = line.strip().split("\t")
-        if len(parts) >= 3 and parts[0] == "dep" and parts[1] != ROOT_MODULE:
-            versions[parts[1]] = parts[2]
-    for i, (module, version) in enumerate(sorted(versions.items()), start=1):
-        meta = json.loads(command("go", "list", "-m", "-json", module))
+    for build_info, cwd in builds:
+        for line in build_info.splitlines():
+            parts = line.strip().split("\t")
+            if len(parts) >= 3 and parts[0] == "dep" and parts[1] != ROOT_MODULE:
+                versions[(parts[1], parts[2])] = cwd
+    for i, ((module, version), cwd) in enumerate(sorted(versions.items()), start=1):
+        meta = json.loads(command("go", "list", "-m", "-json", module, cwd=cwd))
         assert version == meta["Version"] and not meta.get("Replace"), module
         module_dir = Path(meta["Dir"])
         legal = [
@@ -96,6 +98,7 @@ def module_licenses(build_info, directory):
 
 def build(args):
     binary = args.binary.resolve(strict=True)
+    cli = args.cli.resolve(strict=True)
     stage = args.stage.resolve()
     out = args.out.resolve()
     sha = os.environ["GITHUB_SHA"]
@@ -106,6 +109,7 @@ def build(args):
     package.mkdir(parents=True)
     out.mkdir(parents=True, exist_ok=True)
     verify_architecture(binary, platform, arch)
+    verify_architecture(cli, platform, arch)
     if platform == "darwin":
         root = package / BUNDLE / "Contents"
         (root / "MacOS").mkdir(parents=True)
@@ -128,16 +132,27 @@ def build(args):
         installed = package / ("pa-desktop.exe" if platform == "windows" else "pa-desktop")
     shutil.copyfile(binary, installed)
     installed.chmod(0o755)
-    build_info = command("go", "version", "-m", str(binary))
-    if "vcs.revision=" + sha not in build_info or "vcs.modified=false" not in build_info:
-        raise ValueError(f"binary was not stamped with the exact clean checkout {sha}:\n{build_info}")
-    (package / "DEPENDENCIES.txt").write_text(
-        "\n".join(build_info.splitlines()[1:]) + "\n", encoding="utf-8"
-    )
-    module_licenses(build_info, package / "LICENSES")
+    cli_installed = package / "bin" / ("pa.exe" if platform == "windows" else "pa")
+    cli_installed.parent.mkdir()
+    shutil.copyfile(cli, cli_installed)
+    cli_installed.chmod(0o755)
+
+    builds = []
+    for name, source, cwd in (
+        ("DEPENDENCIES.txt", binary, HERE.parent),
+        ("CLI-DEPENDENCIES.txt", cli, REPOSITORY),
+    ):
+        build_info = command("go", "version", "-m", str(source))
+        if "vcs.revision=" + sha not in build_info or "vcs.modified=false" not in build_info:
+            raise ValueError(f"{name} was not stamped with the exact clean checkout {sha}:\n{build_info}")
+        (package / name).write_text(
+            "\n".join(build_info.splitlines()[1:]) + "\n", encoding="utf-8"
+        )
+        builds.append((build_info, cwd))
+    module_licenses(builds, package / "LICENSES")
     shutil.copyfile(HERE / "INSTALL.md", package / "INSTALL.md")
     metadata = {
-        "schema": 1,
+        "schema": 2,
         "platform": platform,
         "architecture": arch,
         "cgo_enabled": env["CGO_ENABLED"],
@@ -146,6 +161,7 @@ def build(args):
         "source": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/tree/{sha}",
         "actions_run": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
         "executable": installed.relative_to(package).as_posix(),
+        "cli_executable": cli_installed.relative_to(package).as_posix(),
         "distribution": "development artifact; not Developer-ID/Authenticode signed or notarized",
     }
     metadata_text = json.dumps(metadata, indent=2) + "\n"
@@ -172,8 +188,8 @@ def build(args):
         f"{digest(archive)}  {archive.name}\n", encoding="utf-8"
     )
     (out / (base + ".build.json")).write_text(metadata_text, encoding="utf-8")
-    if archive.stat().st_size > 30 * 1024 * 1024:
-        raise ValueError(f"archive exceeds 30 MiB budget: {archive.stat().st_size}")
+    if archive.stat().st_size > 40 * 1024 * 1024:
+        raise ValueError(f"archive exceeds 40 MiB budget: {archive.stat().st_size}")
     print(f"{archive.name} {archive.stat().st_size} bytes {digest(archive)}")
 
 
@@ -192,19 +208,23 @@ def verify(args):
     assert expected == actual, "missing, extra, or changed archive payload"
     meta = json.loads(payload["BUILD.json"].read_text(encoding="utf-8"))
     assert payload["BUILD.json"].read_bytes() == (args.out / (base + ".build.json")).read_bytes()
-    assert meta["commit"] == os.environ["GITHUB_SHA"]
+    assert meta["schema"] == 2 and meta["commit"] == os.environ["GITHUB_SHA"]
+    assert meta["cgo_enabled"] == "0"
     assert meta["platform"] == env["GOOS"] and meta["architecture"] == env["GOARCH"]
-    executable = payload[meta["executable"]]
-    verify_architecture(executable, env["GOOS"], env["GOARCH"])
-    if env["GOOS"] != "windows":
-        assert executable.stat().st_mode & stat.S_IXUSR, "missing executable mode"
+    assert meta["cli_executable"] == ("bin/pa.exe" if env["GOOS"] == "windows" else "bin/pa")
+    for field in ("executable", "cli_executable"):
+        executable = payload[meta[field]]
+        verify_architecture(executable, env["GOOS"], env["GOARCH"])
+        if env["GOOS"] != "windows":
+            assert executable.stat().st_mode & stat.S_IXUSR, "missing executable mode"
+        info = command("go", "version", "-m", str(executable))
+        assert "vcs.revision=" + meta["commit"] in info and "vcs.modified=false" in info
     if env["GOOS"] == "darwin":
         with payload[f"{BUNDLE}/Contents/Info.plist"].open("rb") as stream:
             plist = plistlib.load(stream)
         assert plist["CFBundleIdentifier"] == BUNDLE_ID
-        assert plist["CFBundleExecutable"] == executable.name
+        assert plist["CFBundleExecutable"] == payload[meta["executable"]].name
         assert plist["LSMinimumSystemVersion"] == "13.0"
-    assert "vcs.revision=" + meta["commit"] in command("go", "version", "-m", str(executable))
     print(f"verified {base}: architecture, checksums, clean checkout metadata, {len(payload)} files")
 
 
@@ -213,6 +233,7 @@ if __name__ == "__main__":
     sub = parser.add_subparsers(dest="action", required=True)
     p = sub.add_parser("build")
     p.add_argument("--binary", type=Path, required=True)
+    p.add_argument("--cli", type=Path, required=True)
     p.add_argument("--stage", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p = sub.add_parser("verify")

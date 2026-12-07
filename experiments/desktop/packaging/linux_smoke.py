@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive the real PA window, starting from the cleanly extracted archive."""
+"""Drive the explicit legacy fixture from the cleanly extracted archive."""
 import os
 from pathlib import Path
 import subprocess
@@ -17,7 +17,7 @@ def main():
     x11.EVIDENCE = evidence
     evidence.mkdir(exist_ok=True, parents=True)
     with (evidence / "package-process.log").open("w") as log:
-        app = subprocess.Popen([str(executable)], cwd=empty, stdout=log, stderr=subprocess.STDOUT)
+        app = subprocess.Popen([str(executable), "--review-fixture"], cwd=empty, stdout=log, stderr=subprocess.STDOUT)
         try:
             window = x11.until_window(app, "package")
             start = x11.expect(app, window, "package-ready", ("Ready", "Start review", "Workspace review"))
@@ -25,7 +25,7 @@ def main():
             waiting = x11.expect(app, window, "package-gate", ("Approval needed", "Approve once"))
             x11.click(window, waiting, "Approve once")
             x11.expect(app, window, "package-approved", ("Approved", "No files are changed", "Review complete"))
-            print("extracted Linux archive: mapped a window, clicked mock approval, observed Approved")
+            print("extracted Linux archive (--review-fixture): clicked mock approval, observed Approved")
         finally:
             if app.poll() is None:
                 app.terminate()

@@ -2,11 +2,12 @@ name: PA Desktop packages
 
 on:
   push:
-    branches: ['feature/pa-package-smoke', 'feature/pa-cumulative', 'feature/pa-install-candidate']
+    branches: ['feature/pa-package-smoke', 'feature/pa-cumulative', 'feature/pa-install-candidate', 'feature/pa-package-current', 'feature/pa-package-offline-home']
     paths:
       - '.github/workflows/pa-package-smoke.yml'
       - '.github/workflows/ci.yml'
       - 'experiments/desktop/**'
+      - 'cmd/pa/**'
       - 'internal/pa/**'
       - 'internal/contract/**'
       - 'go.mod'
@@ -16,6 +17,7 @@ on:
       - '.github/workflows/pa-package-smoke.yml'
       - '.github/workflows/ci.yml'
       - 'experiments/desktop/**'
+      - 'cmd/pa/**'
       - 'internal/pa/**'
       - 'internal/contract/**'
       - 'go.mod'
@@ -32,7 +34,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            target: linux-amd64
+          - os: windows-latest
+            target: windows-amd64
+          - os: macos-latest
+            target: darwin-arm64
     env:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
@@ -65,26 +73,94 @@ jobs:
         run: |
           set -euo pipefail
           pkg_root="$(python -c 'import os; from pathlib import Path; print((Path(os.environ["RUNNER_TEMP"])/"pa-package").as_posix())')"
-          pkg_base="pa-desktop-$(go env GOOS)-$(go env GOARCH)"
+          pkg_base="pa-desktop-${{ matrix.target }}"
+          [[ "$(go env GOOS)-$(go env GOARCH)" == "${{ matrix.target }}" ]]
           printf 'PKG_ROOT=%s\nPKG_BASE=%s\n' "$pkg_root" "$pkg_base" >> "$GITHUB_ENV"
           mkdir -p "$pkg_root/evidence" "$pkg_root/unpacked" "$pkg_root/empty"
           go mod tidy
           git diff --exit-code -- go.mod go.sum
           go mod verify
+          go -C ../.. mod verify
           go vet -mod=readonly ./...
           git status --porcelain=v1 --untracked-files=all | tee "$pkg_root/evidence/source-status.txt"
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           test ! -s "$pkg_root/evidence/source-status.txt"
           if [[ "$RUNNER_OS" == Windows ]]; then
             bin="$pkg_root/pa-desktop.exe"
+            cli="$pkg_root/pa.exe"
             go build -mod=readonly -trimpath -buildvcs=true -ldflags=-H=windowsgui -o "$bin" .
           else
             bin="$pkg_root/pa-desktop"
+            cli="$pkg_root/pa"
             go build -mod=readonly -trimpath -buildvcs=true -o "$bin" .
           fi
-          python packaging/package.py build --binary "$bin" --stage "$pkg_root/stage" --out "$pkg_root/download" |
+          go -C ../.. build -mod=readonly -trimpath -buildvcs=true -o "$cli" ./cmd/pa
+          python packaging/package.py build --binary "$bin" --cli "$cli" --stage "$pkg_root/stage" --out "$pkg_root/download" |
             tee "$pkg_root/evidence/package.log"
           go test -mod=readonly -count=1 -v ./... 2>&1 | tee "$pkg_root/evidence/test.log"
+      - name: Upload development archive for download verification
+        uses: actions/upload-artifact@v7
+        with:
+          name: pa-desktop-${{ matrix.target }}-package
+          path: ${{ env.PKG_ROOT }}/download/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve build metadata and test evidence
+        if: always() && env.PKG_ROOT != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-build-${{ matrix.os }}
+          path: ${{ env.PKG_ROOT }}/evidence/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  verify:
+    name: Verify downloaded package on ${{ matrix.os }}
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-amd64
+          - os: windows-latest
+            target: windows-amd64
+          - os: macos-latest
+            target: darwin-arm64
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/desktop
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Prepare clean extraction and execution locations
+        run: |
+          set -euo pipefail
+          pkg_root="$(python -c 'import os; from pathlib import Path; print((Path(os.environ["RUNNER_TEMP"])/"pa-download").as_posix())')"
+          pkg_base="pa-desktop-${{ matrix.target }}"
+          [[ "$(go env GOOS)-$(go env GOARCH)" == "${{ matrix.target }}" ]]
+          printf 'PKG_ROOT=%s\nPKG_BASE=%s\n' "$pkg_root" "$pkg_base" >> "$GITHUB_ENV"
+          mkdir -p "$pkg_root/download" "$pkg_root/unpacked" "$pkg_root/evidence" "$pkg_root/empty"
+      - name: Download the uploaded archive
+        uses: actions/download-artifact@v8
+        with:
+          name: pa-desktop-${{ matrix.target }}-package
+          path: ${{ env.PKG_ROOT }}/download/
       - name: Extract Linux archive
         if: runner.os == 'Linux'
         run: tar -xzf "$PKG_ROOT/download/$PKG_BASE.tar.gz" -C "$PKG_ROOT/unpacked"
@@ -109,19 +185,26 @@ jobs:
           elif [[ "$RUNNER_OS" == Linux ]]; then
             readelf -d "$PKG_ROOT/unpacked/$PKG_BASE/pa-desktop" | tee "$PKG_ROOT/evidence/native-dependencies.txt"
           fi
-      - name: Exercise the packaged Linux window under Xvfb
+      - name: Run the downloaded CLI from an empty directory
+        run: |
+          set -euo pipefail
+          cli="$PKG_ROOT/unpacked/$PKG_BASE/bin/pa"
+          if [[ "$RUNNER_OS" == Windows ]]; then cli="$cli.exe"; fi
+          python packaging/cli_smoke.py "$cli" "$PKG_ROOT/empty" |
+            tee "$PKG_ROOT/evidence/cli.log"
+      - name: Exercise the explicit legacy packaged fixture under Linux Xvfb
         if: runner.os == 'Linux'
         timeout-minutes: 5
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends x11-utils xdotool imagemagick tesseract-ocr tesseract-ocr-eng at-spi2-core dbus-x11 python3-pyatspi
+          sudo apt-get install -y --no-install-recommends x11-utils xdotool imagemagick tesseract-ocr tesseract-ocr-eng at-spi2-core dbus-x11 python3-pyatspi openssl
           ldconfig -p | grep 'libgtk-3.so.0' | tee "$PKG_ROOT/evidence/gtk3.txt"
           xvfb-run -a -s '-screen 0 1024x768x24' python packaging/linux_smoke.py \
             "$PKG_ROOT/unpacked/$PKG_BASE/pa-desktop" "$PKG_ROOT/empty" "$PKG_ROOT/evidence" |
             tee "$PKG_ROOT/evidence/launch.log"
       - name: Exercise selected-file review using the extracted Linux binary
-        if: runner.os == 'Linux' && github.ref == 'refs/heads/feature/pa-install-candidate'
+        if: runner.os == 'Linux' && (github.ref_name == 'feature/pa-install-candidate' || github.ref_name == 'feature/pa-package-current' || github.ref_name == 'feature/pa-package-offline-home')
         timeout-minutes: 4
         run: |
           set -euo pipefail
@@ -134,7 +217,37 @@ jobs:
               /usr/bin/python3 "$GITHUB_WORKSPACE/experiments/desktop/tests/selected_file_x11.py"
           ) 2>&1 | tee "$PKG_ROOT/evidence/selected-file-launch.log"
           cp -a "$harness/evidence" "$PKG_ROOT/evidence/selected-file"
-      - name: Try native window observation on Windows or macOS
+      - name: Exercise the downloaded local provider app and CLI with trusted private fixture
+        if: runner.os == 'Linux' && (github.ref_name == 'feature/pa-package-current' || github.ref_name == 'feature/pa-package-offline-home')
+        timeout-minutes: 7
+        run: |
+          set -euo pipefail
+          harness="$PKG_ROOT/local-provider-smoke"
+          mkdir -p "$harness/dist"
+          ln -s "$PKG_ROOT/unpacked/$PKG_BASE/pa-desktop" "$harness/dist/pa-desktop"
+          (
+            cd "$harness"
+            dbus-run-session -- xvfb-run -a -s '-screen 0 1024x768x24' \
+              /usr/bin/python3 "$GITHUB_WORKSPACE/experiments/desktop/tests/session_provider_x11.py" \
+              "$PKG_ROOT/unpacked/$PKG_BASE/bin/pa"
+          ) 2>&1 | tee "$PKG_ROOT/evidence/local-provider-launch.log"
+          cp -a "$harness/evidence" "$PKG_ROOT/evidence/local-provider"
+      - name: Exercise downloaded no-argument Home and CLI through native accessibility controls
+        if: runner.os == 'Linux' && github.ref_name == 'feature/pa-package-offline-home'
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          harness="$PKG_ROOT/offline-home-smoke"
+          mkdir -p "$harness/dist"
+          ln -s "$PKG_ROOT/unpacked/$PKG_BASE/pa-desktop" "$harness/dist/pa-desktop"
+          (
+            cd "$harness"
+            dbus-run-session -- xvfb-run -a -s '-screen 0 1024x768x24' \
+              /usr/bin/python3 "$GITHUB_WORKSPACE/experiments/desktop/tests/home_x11.py" \
+              "$PKG_ROOT/unpacked/$PKG_BASE/bin/pa"
+          ) 2>&1 | tee "$PKG_ROOT/evidence/offline-home-launch.log"
+          cp -a "$harness/evidence" "$PKG_ROOT/evidence/offline-home"
+      - name: Observe downloaded app startup without arguments on Windows or macOS
         if: runner.os != 'Linux'
         continue-on-error: true
         timeout-minutes: 2
@@ -147,14 +260,6 @@ jobs:
           fi
           python packaging/native_smoke.py "$bin" "$PKG_ROOT/empty" 2>&1 |
             tee "$PKG_ROOT/evidence/launch.log"
-      - name: Upload verified development archive
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.PKG_BASE }}-package
-          path: ${{ env.PKG_ROOT }}/download/
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 14
       - name: Upload package verification evidence
         if: always() && env.PKG_ROOT != ''
         uses: actions/upload-artifact@v7

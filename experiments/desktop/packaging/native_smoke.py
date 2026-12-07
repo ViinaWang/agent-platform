@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-TITLE = "Personal Agent - Desktop fixture"
+TITLE = "Personal Agent - Home"
 
 
 def windows(pid):
@@ -80,7 +80,10 @@ def main():
             if proc.poll() is not None:
                 raise SystemExit(f"packaged process exited before window: {proc.returncode}")
             if test(proc.pid):
-                print("observed native on-screen app window from extracted archive")
+                if sys.platform == "win32":
+                    print("observed extracted no-argument native window titled Personal Agent - Home")
+                else:
+                    print("observed extracted no-argument native on-screen window (title not verified)")
                 return
             time.sleep(0.2)
         raise SystemExit("no app window observed on the hosted desktop")
