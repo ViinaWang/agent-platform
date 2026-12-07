@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ViinaWang/agent-platform/internal/pa/team"
+	"github.com/ViinaWang/agent-platform/internal/pa/workspacedemo"
 )
 
 func TestTreeCommandUsesExplicitAllowlist(t *testing.T) {
@@ -40,15 +41,16 @@ func TestTreeCommandUsesExplicitAllowlist(t *testing.T) {
 }
 
 func TestTeamDraftStillRequiresExistingHostApproval(t *testing.T) {
+	const original = "# Demo README\n\nOriginal mock documentation.\n"
 	dir, state := t.TempDir(), t.TempDir()
-	call := func(want int, action string, extra ...string) workspaceReply {
+	call := func(want int, action string, extra ...string) workspacedemo.Reply {
 		t.Helper()
 		args := append([]string{"-workspace-demo=" + action, "-workspace=" + dir, "-state=" + state}, extra...)
 		var stdout, stderr bytes.Buffer
 		if status := command(t.Context(), args, &stdout, &stderr); status != want {
 			t.Fatalf("%v: status=%d want=%d stderr=%q", args, status, want, stderr.String())
 		}
-		var reply workspaceReply
+		var reply workspacedemo.Reply
 		if err := json.Unmarshal(stdout.Bytes(), &reply); err != nil {
 			t.Fatalf("%v stdout=%q: %v", args, stdout.String(), err)
 		}
@@ -71,9 +73,9 @@ func TestTeamDraftStillRequiresExistingHostApproval(t *testing.T) {
 	if got := call(3, "apply", scopedReview...); got.State != "pending" {
 		t.Fatalf("unapproved state=%s", got.State)
 	}
-	check(fixtureBefore)
+	check(original)
 	call(0, "approve", scopedReview...)
-	check(fixtureBefore)
+	check(original)
 	call(0, "apply", scopedReview...)
 	check(team.Text)
 }
