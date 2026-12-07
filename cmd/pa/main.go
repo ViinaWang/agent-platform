@@ -25,6 +25,9 @@ func main() {
 }
 
 func command(parent context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "tree" {
+		return treeCommand(parent, args[1:], stdout, stderr)
+	}
 	flags := flag.NewFlagSet("pa", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	seed := flags.Uint64("seed", 0, "mock fixture seed")
@@ -35,6 +38,7 @@ func command(parent context.Context, args []string, stdout, stderr io.Writer) in
 	wsState := flags.String("state", "", "absolute dedicated demo state directory")
 	wsID := flags.String("run-id", "", "host-selected review identity")
 	wsVersion := flags.String("expect-version", "", "exact reviewed version in approve/reject/apply")
+	useTeam := flags.Bool("team-draft", false, "allow two fixed read-only workers for this disposable review")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -50,9 +54,9 @@ func command(parent context.Context, args []string, stdout, stderr io.Writer) in
 			fmt.Fprintln(stderr, "workspace demo cannot be combined with streaming fixture options")
 			return 2
 		}
-		return workspaceDemo(parent, workspaceArgs{*wsAction, *wsDir, *wsState, *wsID, *wsVersion}, stdout, stderr)
+		return workspaceDemo(parent, workspaceArgs{action: *wsAction, dir: *wsDir, state: *wsState, runID: *wsID, version: *wsVersion, useTeam: *useTeam}, stdout, stderr)
 	}
-	if *wsDir != "" || *wsState != "" || *wsID != "" || *wsVersion != "" {
+	if *wsDir != "" || *wsState != "" || *wsID != "" || *wsVersion != "" || *useTeam {
 		fmt.Fprintln(stderr, "workspace arguments require -workspace-demo")
 		return 2
 	}

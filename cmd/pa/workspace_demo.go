@@ -17,13 +17,14 @@ import (
 	"github.com/ViinaWang/agent-platform/internal/pa/journal"
 	"github.com/ViinaWang/agent-platform/internal/pa/policy"
 	"github.com/ViinaWang/agent-platform/internal/pa/run"
+	"github.com/ViinaWang/agent-platform/internal/pa/team"
 	"github.com/ViinaWang/agent-platform/internal/pa/workspace"
 )
 
 const (
 	fixturePath     = "README.md"
 	fixtureBefore   = "# Demo README\n\nOriginal mock documentation.\n"
-	fixtureAfter    = "# Demo README\n\nReviewed mock update.\n"
+	fixtureAfter    = team.Text
 	fixtureFrame    = uint64(2)
 	pairMarker      = ".pa-review-demo"
 	markerPrefix    = "pa-demo-v1:"
@@ -34,6 +35,7 @@ var errReviewVersion = errors.New("README version does not match the review")
 
 type workspaceArgs struct {
 	action, dir, state, runID, version string
+	useTeam                            bool
 }
 
 type workspaceReply struct {
@@ -45,10 +47,14 @@ type workspaceReply struct {
 	Version        string  `json:"version,omitempty"`
 	Before         *string `json:"before,omitempty"`
 	After          *string `json:"after,omitempty"`
-	CurrentVersion string  `json:"current_version,omitempty"`
+	CurrentVersion string       `json:"current_version,omitempty"`
+	Team           *team.Report `json:"team,omitempty"`
 }
 
 func (a workspaceArgs) validate() error {
+	if a.useTeam && (a.action == "init" || a.action == "status") {
+		return errors.New("-team-draft requires a review or apply operation")
+	}
 	if !filepath.IsAbs(a.dir) || !filepath.IsAbs(a.state) {
 		return errors.New("workspace demo requires explicit absolute -workspace and -state directories")
 	}
@@ -170,6 +176,19 @@ func (p *capturedProposal) Propose(ctx context.Context, v run.Proposal) (run.Dec
 
 func runWorkspaceAction(ctx context.Context, args workspaceArgs, w *workspace.Workspace, reply *workspaceReply) error {
 	replacement := fixtureAfter
+	if args.useTeam {
+		report, err := team.Run(ctx, team.ReviewPermit())
+		if err != nil {
+			return err
+		}
+		if report.Draft == nil || report.Draft.Path != fixturePath {
+			return errors.New("no authorized aggregate draft")
+		}
+		replacement = report.Draft.Replacement
+		if args.action == "preview" {
+			reply.Team = &report
+		}
+	}
 	script, err := streamDemo(0, &replacement)
 	if err != nil {
 		return err
