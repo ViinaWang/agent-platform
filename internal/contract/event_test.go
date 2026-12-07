@@ -1,9 +1,9 @@
 package contract
 
 import (
+	"bufio"
 	"encoding/json"
 	"os"
-	"strings"
 	"testing"
 )
 
@@ -16,12 +16,15 @@ func event(seq uint64, kind Kind) Event {
 }
 
 func TestFixture(t *testing.T) {
-	b, err := os.ReadFile("testdata/completed.jsonl")
+	f, err := os.Open("testdata/completed.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer f.Close()
 	var s Stream
-	for _, line := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := scanner.Text()
 		var e Event
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			t.Fatal(err)
@@ -33,6 +36,9 @@ func TestFixture(t *testing.T) {
 		if err != nil || string(encoded) != line {
 			t.Fatalf("encoding changed: %s (%v)", encoded, err)
 		}
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
 	}
 	if !s.Complete() {
 		t.Fatal("fixture has no terminal event")
